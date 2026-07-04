@@ -1,4 +1,5 @@
-using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Models;
 using StockAnalyzer.Api.Services;
 
@@ -7,6 +8,12 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<StockService>();
 builder.Services.AddSingleton<Analyze>();
+builder.Services.AddDbContext<AppDbContext>(options =>
+{
+    options.UseSqlite( 
+        builder.Configuration.GetConnectionString("DefaultConnection")
+    );
+});
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -22,6 +29,7 @@ app.MapGet("/stock/{ticker}", async (string ticker, StockService service) =>
 {
     // Skickar in ticker och väntar på svar
     var result = await service.GetStockHistoryAsync(ticker);
+    ticker = ticker.Trim().ToUpperInvariant();
     // Om result ger nån av följande fel så får de deras felmeddelande
     if(result.ErrorType == StockApiError.InvalidTicker)
     {
@@ -34,6 +42,10 @@ app.MapGet("/stock/{ticker}", async (string ticker, StockService service) =>
     if(result.ErrorType == StockApiError.NoData)
     {
         return Results.NotFound(result.Message);
+    }
+    if(result.ErrorType == StockApiError.RateLimit)
+    {
+        return Results.BadRequest(result.Message);
     }
     if (result.History.Count < 2)
     {
@@ -49,6 +61,7 @@ app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, Sto
 {
 
     var result = await service.GetStockHistoryAsync(ticker);
+    ticker = ticker.Trim().ToUpperInvariant();
     if(result.ErrorType == StockApiError.InvalidTicker)
     {
         return Results.BadRequest(result.Message);
@@ -60,6 +73,10 @@ app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, Sto
     if(result.ErrorType == StockApiError.NoData)
     {
         return Results.NotFound(result.Message);
+    }
+    if(result.ErrorType == StockApiError.RateLimit)
+    {
+        return Results.BadRequest(result.Message);
     }
     if(result.History.Count < 30)
     {
@@ -86,7 +103,8 @@ app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, Sto
 app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service) =>
 {
     var found = await service.GetStockHistoryAsync(ticker);
-    if (found == null)
+    ticker = ticker.Trim().ToUpperInvariant();
+    if (found.ErrorType == StockApiError.NoData)
     {
         return Results.BadRequest();
     }

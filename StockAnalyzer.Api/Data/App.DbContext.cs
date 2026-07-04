@@ -1,0 +1,14 @@
+namespace StockAnalyzer.Api.Data;
+using StockAnalyzer.Api.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.VisualBasic;
+
+public class AppDbContext : DbContext
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options): base(options)
+    {
+       
+    }
+
+    public DbSet<StockHistoryEntity> StockHistories {get;set;}
+}

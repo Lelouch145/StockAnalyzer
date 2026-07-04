@@ -10,11 +10,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using StockAnalyzer.Api.Data;
+namespace StockAnalyzer.Tests;
 public class EndpointIntegrationTests
 {
 
     [Fact]
-    public async Task PlaceHolderName()
+    public async Task GetStock_NotFound()
     {
        var test = new WebApplicationFactory<Program>();
        // Bryggan mellan Program.cs och Testappen
@@ -61,7 +65,9 @@ public class EndpointIntegrationTests
 
         var config = new ConfigurationBuilder().Build();
 
-        StockService stockService = new StockService(fakeAlphaVantageClient, config);
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+        
+        StockService stockService = new StockService(fakeAlphaVantageClient, config, dbContext);
         
         var web = new WebApplicationFactory<Program>();
 

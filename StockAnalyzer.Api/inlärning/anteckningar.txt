@@ -1,0 +1,28 @@
+Databas:
+
+För att min databas alltså dbContext veta vilken databastyp/provider
+och vart den ska spara informationen databasen får använder jag options
+
+options är ett värde som håller informationen och ger den som instruktion
+till min dbContext.
+
+Detta innehåller tex UseSqlite för Sqlite databas eller UseSqlServer
+eller UseNpgsql det är olika providers som jag sparar i options
+
+Sedan behöver options få informationen om vart innehållet ska sparas
+Där använder man då tex "Data Source=stockanalyzer.db" spara i en SQLite-fil
+eller "Data Source=memory:" spara i RAM-minnet under testet
+
+
+I testet använder jag SqliteConnection "Data Source=memory" 
+och i Program.cs använder jag GetConnectionString som har 
+DefaultConnection: "Data Source=stockanalyzer.db".
+
+Skillnaden är att i testet lever databas kopplingen i minnet 
+så då skriver som en SqLiteConnection objekt. Men i Program.cs
+vilken är den riktiga använder jag ConnectionString för att 
+dbContext kan hämta connectionstring och senare om jag behöver
+ändra fil namn m.m då kan jag ändra från json utan att ändra koden
+
+Och för att spara databas i memory alltså i ram måste man skriva ":memory:"
+syntaxen är så 

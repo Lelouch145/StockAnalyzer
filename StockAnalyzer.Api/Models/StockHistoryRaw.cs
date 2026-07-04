@@ -6,6 +6,8 @@ public class AlphaVantageJson
 {
     [JsonPropertyName("Time Series (Daily)")]
     public Dictionary<string, StockHistoryRaw> Daily { get; set; } = [];
+    [JsonPropertyName("Information")]
+    public string? Information {get;set;}
 }
 
 public class StockHistoryRaw
@@ -20,5 +22,4 @@ public class StockHistoryRaw
     public string Close { get; set; } = "";
     [JsonPropertyName("5. volume")]
     public string Volume { get; set; } = "";
-
 }

@@ -9,6 +9,9 @@ using System.Text;
 using StockAnalyzer.Api.Services;
 using Microsoft.Extensions.Configuration;
 using System.Drawing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using StockAnalyzer.Api.Data;
 
 public class StockServiceTests
 {
@@ -47,7 +50,11 @@ public class StockServiceTests
         HttpClient httpClient = new HttpClient(handler);
         var config = new ConfigurationBuilder().Build();
 
-        StockService service = new StockService(httpClient, config);
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+
+
+
+        StockService service = new StockService(httpClient, config, dbContext);
 
         var result = await service.GetStockHistoryAsync("Test");
         Assert.Equal(2, result.History.Count);
@@ -70,7 +77,11 @@ public class StockServiceTests
 
         HttpClient client = new HttpClient(handler);
         var config = new ConfigurationBuilder().Build();
-        StockService service = new StockService(client, config);
+
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+
+
+        StockService service = new StockService(client, config, dbContext);
 
         var result = await service.GetStockHistoryAsync("Test");
 
@@ -95,7 +106,10 @@ public class StockServiceTests
         HttpClient client = new HttpClient(handler);
 
         var config = new ConfigurationBuilder().Build();
-        StockService service = new StockService(client, config);
+
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+
+        StockService service = new StockService(client, config, dbContext);
 
         var result = await service.GetStockHistoryAsync("TEST");
         Assert.Equal(StockApiError.NoData, result.ErrorType);
@@ -118,7 +132,10 @@ public class StockServiceTests
         HttpClient client = new HttpClient(handler);
         var config = new ConfigurationBuilder().Build();
 
-        StockService service = new StockService(client, config);
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+
+
+        StockService service = new StockService(client, config, dbContext);
 
         var result = await service.GetStockHistoryAsync(" ");
         Assert.Equal(StockApiError.InvalidTicker, result.ErrorType);

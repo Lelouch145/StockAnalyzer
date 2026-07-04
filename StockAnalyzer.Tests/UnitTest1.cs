@@ -9,6 +9,9 @@ using NuGet.Frameworks;
 using StockAnalyzer.Api.Models;
 using StockAnalyzer.Api.Services;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using StockAnalyzer.Api.Data;
 public class UnitTest1
 {
 
@@ -240,9 +243,12 @@ public class UnitTest1
     [Fact]
     public void StockResultCheck()
     {
+        // Jag kan skriva så eftersom CreateDbContext returnerar en tuple
+        var (dbContext, connection) = TestDbHelper.CreateDbContext();
+
         var httpClient = new HttpClient();
         var configuration = new ConfigurationBuilder().Build();
-        var service = new StockService(httpClient, configuration);
+        var service = new StockService(httpClient, configuration, dbContext);
 
         List<StockHistory> stockHistory = new List<StockHistory>()
         {
