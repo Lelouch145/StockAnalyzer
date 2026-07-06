@@ -1,6 +1,7 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore.Update;
 using Microsoft.VisualBasic;
 using StockAnalyzer.Api.Models;
 
@@ -9,6 +10,18 @@ namespace StockAnalyzer.Api.Services;
 
 public class Analyze
 {
+
+    public decimal? AverageDailyRange30(List<StockHistory> list)
+    {
+        if(list.Count < 30)
+        {
+            return null;
+        }
+        var averageDailyRange = list.Take(30)
+            .Select(x => (x.High - x.Low) /x.Close * 100)
+            .Average();
+        return averageDailyRange;
+    }
     // Samling av metoden för att skriva ut analysen
     public AnalyzeValue? StockAnalyse(StockResult result, List<StockHistory> list)
     {
@@ -20,15 +33,21 @@ public class Analyze
         {
             return null;
         }
-        var oneDayScore = CalculateOneDayScore(result);
+        analyze.MomentumScore = CalculateOneDayScore(result);
 
         var ma30Score = CalculateMovingScore(result, list, 30, reasons);
 
         var ma50Score = CalculateMovingScore(result, list, 50, reasons);
-        int score = oneDayScore + ma30Score + ma50Score;
 
-        analyze.Signal = DetermineSignal(score);
-        analyze.RiskLevel = DetermineRiskLevel(result);
+        analyze.TrendScore = ma30Score + ma50Score;
+        analyze.VolumeScore = CalculateVolumeScore(result, list, reasons);
+        analyze.RiskScore = CalculateRiskScore(list, reasons);
+        analyze.RangePositionScore = CalculateRangePositionScore(list, reasons, result);
+        analyze.TotalScore = analyze.MomentumScore + analyze.TrendScore + analyze.VolumeScore + analyze.RiskScore 
+        + analyze.RangePositionScore;
+
+        analyze.Signal = DetermineSignal(analyze.TotalScore);
+        analyze.RiskLevel = DetermineRiskLevel(list);
         AddSignalReason(analyze.Signal, reasons);
 
         analyze.Reason = string.Join(" | ", reasons);
@@ -57,17 +76,19 @@ public class Analyze
         return signal;
     }
     // Beroende på procentändringen från StockResult så skrivs risknivån
-    public string DetermineRiskLevel(StockResult result)
+    public string DetermineRiskLevel(List<StockHistory> list)
     {
         string riskLevel;
-        int highRiskThreshold = 4;
+        int highRiskThreshold = 5;
         int mediumRiskThreshold = 2;
-        if (result.ChangePercent >= highRiskThreshold || result.ChangePercent <= -highRiskThreshold)
+
+        var averageDailyRange = AverageDailyRange30(list);
+
+        if (averageDailyRange >= highRiskThreshold)
         {
             riskLevel = "High";
         }
-        else if ((result.ChangePercent >= mediumRiskThreshold && result.ChangePercent <= highRiskThreshold) ||
-        (result.ChangePercent <= -mediumRiskThreshold && result.ChangePercent >= -highRiskThreshold))
+        else if (averageDailyRange >= mediumRiskThreshold)
         {
             riskLevel = "Medium";
         }
@@ -220,5 +241,126 @@ public class Analyze
             score -= 1;
         }
         return score;
+    }
+
+    public int CalculateVolumeScore(StockResult result, List<StockHistory> list, List<string> reasons)
+    {
+        // score, price and previousday close
+        int score = 0;
+        var price = result.Price;
+        var close = result.PreviousClose;
+
+        if(list.Count < 30)
+        {
+            return score;
+        }
+        
+        // average calculation
+        
+        var volumeAverage = list.Take(30)
+            .Select(x => x.Volume)
+            .Average();
+        
+        if(volumeAverage == 0)
+        {
+            return score;
+        }
+        var oneDayVolume = result.Volume;
+        var volumePercentChange = (oneDayVolume - volumeAverage) / volumeAverage * 100;
+        
+        var highVolumeThreshold = 50;
+        var slightlyHighVolumeThreshold = 20;
+
+
+
+
+        if(volumePercentChange >= highVolumeThreshold && price > close)
+        {
+            score += 2;
+            reasons.Add("Volume is above 50% and price is over previous close");
+        }
+
+        else if(volumePercentChange >= highVolumeThreshold && price < close)
+        {
+            score -= 2;
+            reasons.Add("Volume is above 50% and price is down previous close");
+        }
+
+        else if(volumePercentChange >= slightlyHighVolumeThreshold && 
+        volumePercentChange < highVolumeThreshold && price > close)
+        {
+            score += 1;
+            reasons.Add("Volume is slightly higher and price is over previous close");
+        }
+
+        else if(volumePercentChange >= slightlyHighVolumeThreshold && 
+        volumePercentChange < highVolumeThreshold && price < close)
+        {
+            score -= 1;
+            reasons.Add("Volume is slightly higher and price is below previous close");
+        }
+        else if(volumePercentChange <= -20)
+        {
+            reasons.Add("Low volume");
+        }
+
+        return score;
+    }
+
+    public int CalculateRiskScore(List<StockHistory> list, List<string> reasons)
+    {
+        int score = 0;
+        if(list.Count < 30)
+        {
+            return score;
+        }
+        var averageDailyRange = AverageDailyRange30(list);
+        
+        if(averageDailyRange >= 5)
+        {
+            score -= 2;
+            reasons.Add("High risk 30 days average");
+        }
+        else if(averageDailyRange >= 2)
+        {
+            score -= 1;
+            reasons.Add("medium risk 30 days average");
+        }
+        else if (averageDailyRange < 2)
+        {
+            reasons.Add("low risk 30 days average");
+        }
+        return score;
+
+    }
+
+    public int CalculateRangePositionScore(List<StockHistory> list, List<string> reasons, StockResult result)
+    {
+        int score = 0;
+        if(list.Count < 30)
+        {
+            return score;
+        }
+        var price = result.Price;
+        var highestHigh = list.Take(30).Max(x => x.High);
+        var lowestLow = list.Take(30).Min(x => x.Low);
+        if(highestHigh == lowestLow)
+        {
+            return score;
+        }
+        var positionPercent = (price - lowestLow) / (highestHigh - lowestLow) * 100;
+
+        if(positionPercent >= 80)
+        {
+            score += 1;
+            reasons.Add("Current Price close to 30-day high");
+        }
+        else if(positionPercent <= 20)
+        {
+            score -= 1;
+            reasons.Add("Current price is close to 30-day low");
+        }
+        return score;
+
     }
 }

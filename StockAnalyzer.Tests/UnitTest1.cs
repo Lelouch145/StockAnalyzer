@@ -12,6 +12,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
+using Microsoft.EntityFrameworkCore.Update;
+
 public class UnitTest1
 {
 
@@ -29,21 +31,23 @@ public class UnitTest1
         Assert.Equal(expectedSignal, result);
     }
     [Theory]
-    [InlineData(4, "High")]
-    [InlineData(-4, "High")]
-    [InlineData(3, "Medium")]
-    [InlineData(-3, "Medium")]
-    [InlineData(1, "Low")]
-    [InlineData(0, "Low")]
-    public void DetermineRiskLevel_ReturnsCorrectRiskLevel(decimal changePercent, string expectedRiskLevel)
+    [InlineData(105, 100, 100, "High")]
+    [InlineData(103, 100, 100, "Medium")]
+    [InlineData(101, 100, 100, "Low")]
+    public void DetermineRiskLevel_ReturnsCorrectRiskLevel(decimal high, decimal low, decimal close, string expectedRiskLevel)
     {
-        StockResult stockResult = new StockResult();
+        var list = Enumerable.Range(1, 30)
+            .Select(x => new StockHistory
+            {
+                High = high,
+                Low = low,
+                Close = close
+            })
+            .ToList();
         Analyze analyze = new Analyze();
-        stockResult.ChangePercent = changePercent;
-        var placeHolder = analyze.DetermineRiskLevel(stockResult);
-        Assert.Equal(expectedRiskLevel, placeHolder);
+        var risk = analyze.DetermineRiskLevel(list);
 
-
+        Assert.Equal(expectedRiskLevel, risk);
     }
     [Theory]
     [InlineData(10, 20, 30, 3, 20)]
@@ -281,6 +285,87 @@ public class UnitTest1
             Assert.Equal(90, result.Low);
             Assert.Equal(25_255, result.Volume);
             Assert.Equal(new DateOnly(2026, 6, 27), result.LatestTradingDay);
+        }
+
+
+        [Theory]
+        [InlineData(185, 1)]
+        [InlineData(115, -1)]
+        [InlineData(150, 0)]
+        public void CalculateRangePositionScoreCheck(int price, int expectedScore)
+        {
+
+   
+
+            StockResult stockResult = new StockResult()
+            {
+                Price = price
+            };
+            var list = Enumerable.Range(1, 30)
+                .Select(i => new StockHistory
+                {
+                   High = 200,
+                   Low = 100
+                })
+                .ToList();
+            
+            Analyze analyze = new Analyze();
+            
+            List<string> reasons = new List<string>();
+
+            var score = analyze.CalculateRangePositionScore(list, reasons, stockResult);
+            Assert.Equal(expectedScore, score);
+            
+        }
+
+        [Theory]
+        [InlineData(150, 100, 120, 100, 2)]
+        [InlineData(150, 100, 100, 120, -2)]
+        [InlineData(130, 100, 120, 100, 1)]
+        [InlineData(130, 100, 100, 120, -1)]
+        [InlineData(100, 100, 100, 100, 0)]
+        public void CalculateVolumeScoreTest(long volume, int average, int price, int previousClose, int expectedScore)
+        {
+            StockResult result = new StockResult()
+            {
+                Price = price,
+                PreviousClose = previousClose,
+                Volume = volume
+                
+            };
+
+            var list = Enumerable.Range(1, 30)
+                .Select(x => new StockHistory
+                {
+                    Volume = average
+                })
+                .ToList();
+            List<string> reasons = new List<string>();
+            Analyze analyze = new Analyze();
+
+            var score = analyze.CalculateVolumeScore(result, list, reasons);
+            Assert.Equal(expectedScore, score);
+
+        }
+        [Theory]
+        [InlineData(100, 100, 105, -2)]
+        [InlineData(100, 100, 103, -1)]
+        [InlineData(100, 100, 101, 0)]
+        public void CalculateRiskScoreTest(int close, int low, int high, int expectedResult)
+        {
+            Analyze analyze = new Analyze();
+            var list = Enumerable.Range(1, 30)
+                .Select(x => new StockHistory
+                {
+                    Close = close,
+                    Low = low,
+                    High = high
+                })
+                .ToList();
+            List<string> reasons = new List<string>();
+            var score = analyze.CalculateRiskScore(list, reasons);
+            Assert.Equal(expectedResult, score);
+            
         }
     }
 
