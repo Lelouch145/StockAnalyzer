@@ -40,14 +40,7 @@ public class StockServiceTests
             }
         }
         """;
-
-        HttpResponseMessage fakeData = new HttpResponseMessage(HttpStatusCode.OK);
-        
-        fakeData.Content = new StringContent(json, Encoding.UTF8, "application/json");
-        
-
-        FakeHttpMessageHandler handler = new FakeHttpMessageHandler(fakeData);
-        HttpClient httpClient = new HttpClient(handler);
+        var httpClient = HttpHelper.httpClientHelper(json);
         var config = new ConfigurationBuilder().Build();
 
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
