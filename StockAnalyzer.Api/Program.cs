@@ -1,13 +1,17 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
+using StockAnalyzer.Api.Data.Entities;
 using StockAnalyzer.Api.Models;
 using StockAnalyzer.Api.Services;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<StockService>();
 builder.Services.AddSingleton<Analyze>();
+builder.Services.AddScoped<WatchListService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 
@@ -110,6 +114,52 @@ app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service
     }
     return Results.Ok(found);
 });
+app.MapPost("/watchlist/{ticker}", (string ticker, WatchListService service) =>
+{
+    var result = service.AddTicker(ticker);
+
+    if(ticker == null)
+    {
+        return Results.BadRequest();
+    }
+    if(result == null)
+    {
+        return Results.BadRequest();
+    }
+    return Results.Ok(result);
+});
+app.MapGet("/watchlist/{ticker}", (string ticker, WatchListService service) =>
+{
+   var found = service.GetTicker(ticker);
+   if(ticker == null)
+    {
+        return Results.BadRequest();
+    }
+    if(found == null)
+    {
+        return Results.BadRequest();
+    }
+    return Results.Ok(found);
+});
+app.MapDelete("/watchlist/{ticker}", (string ticker, WatchListService service) =>
+{
+   var found = service.RemoveTicker(ticker);
+   if(found == false)
+    {
+        return Results.BadRequest();
+    } 
+    return Results.Ok();
+});
+app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockService service, Analyze analyze) =>
+{
+    var found = await watchList.AnalyzeWatchList(service, analyze);
+    if(found == null)
+    {
+        return Results.BadRequest();
+    }
+    return Results.Ok(found);
+});
+
 
 app.Run();
 public partial class Program { }

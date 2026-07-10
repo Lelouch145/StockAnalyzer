@@ -11,4 +11,5 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<StockHistoryEntity> StockHistories {get;set;}
+    public DbSet<WatchList> Watchlist {get;set;}
 }

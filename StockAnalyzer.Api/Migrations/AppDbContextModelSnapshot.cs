@@ -52,6 +52,24 @@ namespace StockAnalyzer.Api.Migrations
 
                     b.ToTable("StockHistories");
                 });
+
+            modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.WatchList", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Ticker")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Watchlist");
+                });
 #pragma warning restore 612, 618
         }
     }
