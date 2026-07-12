@@ -60,47 +60,48 @@ public class StockService
         ticker = ticker.Trim().ToUpperInvariant();
         // Sparar tiden
         var fetchedAtUtc = DateTime.UtcNow;
-        // Hämtar ticker tiden som finns i databasen
-        var databaseTime = await _dbContext.StockHistories
-            .Where(x => x.Ticker == ticker)
-            .OrderByDescending(x => x.FetchedAtUtc)
-            .Select(x => x.FetchedAtUtc)
-            .FirstOrDefaultAsync();
-        // Om dagens datum stämmer med en ticker i databasens datum
-        if(fetchedAtUtc.Date == databaseTime.Date)
+        // Hämtar tickern från CacheMetadata
+        var metaData = await _dbContext.CacheMetadata
+            .FirstOrDefaultAsync(x => x.Ticker == ticker);
+        // Kontrollerar om meta data inte är null
+        if(metaData != null)
         {
-            Console.WriteLine("Using database cache");
-            // Hämtar Tickern med datumet nyast först och gör till en lista
-            var databasAktie = await _dbContext.StockHistories
-                .Where(x => x.Ticker == ticker)
-                .OrderByDescending(x => x.Date)
-                .ToListAsync();
-            
-            List<StockHistory> listForDatabas = new List<StockHistory>();
-            // loopar igenom listan som jag har skapat i databasAktie
-            foreach (var  databas in databasAktie)
+            // om dagens datum stämmer med metaData datumet
+            if(fetchedAtUtc.Date == metaData.LastFetchedAtUtc.Date)
             {
-                StockHistory historyDay = new StockHistory
-                {
-                    Date = databas.Date,
-                    Open = databas.Open,
-                    High = databas.High,
-                    Low = databas.Low,
-                    Close = databas.Close,
-                    Volume = databas.Volume
-
-                };
-                listForDatabas.Add(historyDay);
-            }
-            // returnerar den hittade informationen
-            return new StockHistoryResult
-            {
-                History = listForDatabas,
-                ErrorType = StockApiError.None,
                 
-            };
-        }
+                Console.WriteLine("Using database cache");
+                // Hämtar Tickern med datumet nyast först och gör till en lista
+                var databasAktie = await _dbContext.StockHistories
+                    .Where(x => x.Ticker == ticker)
+                    .OrderByDescending(x => x.Date)
+                    .ToListAsync();
+                
+                List<StockHistory> listForDatabas = new List<StockHistory>();
+                // loopar igenom listan som jag har skapat i databasAktie
+                foreach (var  databas in databasAktie)
+                {
+                    StockHistory historyDay = new StockHistory
+                    {
+                        Date = databas.Date,
+                        Open = databas.Open,
+                        High = databas.High,
+                        Low = databas.Low,
+                        Close = databas.Close,
+                        Volume = databas.Volume
 
+                    };
+                    listForDatabas.Add(historyDay);
+                }
+                // returnerar den hittade informationen
+                return new StockHistoryResult
+                {
+                    History = listForDatabas,
+                    ErrorType = StockApiError.None,
+                    
+                };
+            }
+        }
 
         
         // _configuration läser apikey som står i AlphaVantage
@@ -181,7 +182,7 @@ public class StockService
             
             if(existingDate != null)
             {
-                existingDate.FetchedAtUtc = fetchedAtUtc;
+                
             }
             else
             {
@@ -204,6 +205,20 @@ public class StockService
             
             // Sparar den till listan
             stockHistory.Add(historyDay);
+        }
+
+        if(metaData == null)
+        {
+            StockCacheMetadata newMetaData = new StockCacheMetadata()
+            {
+                Ticker = ticker,
+                LastFetchedAtUtc = fetchedAtUtc
+            };
+            _dbContext.CacheMetadata.Add(newMetaData);
+        }
+        else
+        {
+            metaData.LastFetchedAtUtc = fetchedAtUtc;
         }
         _dbContext.StockHistories.AddRange(entityList);
         var stockHistories = stockHistory.OrderByDescending(t => t.Date).ToList();

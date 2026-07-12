@@ -12,6 +12,8 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<StockService>();
 builder.Services.AddSingleton<Analyze>();
 builder.Services.AddScoped<WatchListService>();
+builder.Services.AddScoped<UpdateReport>();
+builder.Services.AddHostedService<AutomaticUpdateService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 

@@ -12,4 +12,6 @@ public class AppDbContext : DbContext
 
     public DbSet<StockHistoryEntity> StockHistories {get;set;}
     public DbSet<WatchList> Watchlist {get;set;}
+    public DbSet<UpdateReportEntity> UpdateReport{get;set;}
+    public DbSet<StockCacheMetadata> CacheMetadata{get;set;}
 }

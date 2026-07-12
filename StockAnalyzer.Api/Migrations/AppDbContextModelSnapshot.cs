@@ -70,6 +70,45 @@ namespace StockAnalyzer.Api.Migrations
 
                     b.ToTable("Watchlist");
                 });
+
+            modelBuilder.Entity("StockAnalyzer.Api.Data.StockCacheMetadata", b =>
+                {
+                    b.Property<string>("Ticker")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastFetchedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Ticker");
+
+                    b.ToTable("CacheMetadata");
+                });
+
+            modelBuilder.Entity("StockAnalyzer.Api.Data.UpdateReportEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("GeneratedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PeriodType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("UpdateReport");
+                });
 #pragma warning restore 612, 618
         }
     }
