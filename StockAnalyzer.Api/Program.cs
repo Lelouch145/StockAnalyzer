@@ -14,6 +14,7 @@ builder.Services.AddSingleton<Analyze>();
 builder.Services.AddScoped<WatchListService>();
 builder.Services.AddScoped<UpdateReport>();
 builder.Services.AddHostedService<AutomaticUpdateService>();
+builder.Services.AddScoped<EmailService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 

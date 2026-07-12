@@ -2,12 +2,15 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Models;
+using System.Net;
+using System.Net.Mail;
 
 namespace StockAnalyzer.Api.Services;
 
 public class UpdateReport
 {
     private readonly AppDbContext _dbContext;
+
     public UpdateReport(AppDbContext dbContext)
     {
         _dbContext = dbContext;

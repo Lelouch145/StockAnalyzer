@@ -19,7 +19,7 @@ public class AutomaticUpdateService : BackgroundService
     {
         try
         {
-            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromDays(7));
+            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
 
 
             while(await timer.WaitForNextTickAsync(stoppingToken))
@@ -31,8 +31,13 @@ public class AutomaticUpdateService : BackgroundService
                     var stockService = scope.ServiceProvider.GetRequiredService<StockService>();
                     var analyze = scope.ServiceProvider.GetRequiredService<Analyze>();
                     var updateReport = scope.ServiceProvider.GetRequiredService<UpdateReport>();
+                    var emailService = scope.ServiceProvider.GetRequiredService<EmailService>();
 
-                    await  updateReport.GenerateReportAsync(watchListService, stockService, analyze);
+                    var report = await updateReport.GenerateReportAsync(watchListService, stockService, analyze);
+                    if(report != null)
+                    {
+                        await emailService.SendReportAsync(report);
+                    }
 
                 }
                 catch(Exception ex)
