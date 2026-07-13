@@ -19,7 +19,7 @@ public class AutomaticUpdateService : BackgroundService
     {
         try
         {
-            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(2));
 
 
             while(await timer.WaitForNextTickAsync(stoppingToken))
