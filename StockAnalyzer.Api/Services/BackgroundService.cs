@@ -19,7 +19,8 @@ public class AutomaticUpdateService : BackgroundService
     {
         try
         {
-            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(2));
+            // 10 min is for testing 
+            using PeriodicTimer timer = new PeriodicTimer(TimeSpan.FromMinutes(10));
 
 
             while(await timer.WaitForNextTickAsync(stoppingToken))
