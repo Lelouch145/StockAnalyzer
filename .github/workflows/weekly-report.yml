@@ -1,0 +1,20 @@
+name: Weekly stock report
+
+on:
+    schedule:
+        - cron: '5 10 * * 6'
+          timezone: 'Europe/Stockholm'
+    workflow_dispatch:
+
+jobs:
+    send-weekly-report:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Trigger weekly report
+              env:
+                API_BASE_URL: ${{ vars.STOCKANALYZER_API_BASE_URL }}
+                API_KEY: ${{ secrets.WEEKLY_REPORT_API_KEY }}
+              run: |
+                curl --fail-with-body --request POST \
+                  --header "X-Weekly-Report-Key: $API_KEY" \
+                  "$API_BASE_URL/reports/weekly/run"

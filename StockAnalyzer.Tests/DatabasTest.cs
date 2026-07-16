@@ -77,6 +77,11 @@ public class DatabasTest
             FetchedAtUtc = DateTime.UtcNow
 
         };
+        StockCacheMetadata metaData = new StockCacheMetadata()
+        {
+            Ticker = "TEST",
+            LastFetchedAtUtc = DateTime.UtcNow
+        };
 
         var config = new ConfigurationBuilder().Build();
 
@@ -86,6 +91,7 @@ public class DatabasTest
         HttpClient httpClient = new HttpClient(handler);
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
         dbContext.StockHistories.AddRange(entity);
+        dbContext.CacheMetadata.Add(metaData);
         dbContext.SaveChanges();
 
 

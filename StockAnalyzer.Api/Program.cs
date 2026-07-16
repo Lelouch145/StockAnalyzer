@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.OpenApi;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
@@ -16,8 +17,9 @@ builder.Services.AddHttpClient<StockService>();
 builder.Services.AddSingleton<Analyze>();
 builder.Services.AddScoped<WatchListService>();
 builder.Services.AddScoped<UpdateReport>();
-builder.Services.AddHostedService<AutomaticUpdateService>();
+//builder.Services.AddHostedService<AutomaticUpdateService>();
 builder.Services.AddScoped<EmailService>();
+builder.Services.AddScoped<WeeklyReportService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 
@@ -172,6 +174,30 @@ app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockServic
         return Results.BadRequest();
     }
     return Results.Ok(found);
+});
+app.MapPost("/reports/weekly/run", async (WeeklyReportService reportService, CancellationToken cancellationToken, HttpRequest httpRequest, IConfiguration config) =>
+{
+    var auth = config["WeeklyReportApiKey"];
+    if(string.IsNullOrWhiteSpace(auth))
+    {
+        return Results.Problem();
+    }
+
+    var headerExist = httpRequest.Headers.TryGetValue("X-Weekly-Report-Key", out var providedKey);
+    if(!headerExist)
+    {
+        return Results.Unauthorized();
+    }
+
+    if(providedKey != auth)
+    {
+        return Results.Unauthorized();
+    }
+    await reportService.RunAsync(cancellationToken);
+    return Results.Ok();
+
+
+
 });
 
 
