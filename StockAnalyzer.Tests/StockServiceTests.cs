@@ -49,7 +49,7 @@ public class StockServiceTests
 
         StockService service = new StockService(httpClient, config, dbContext);
 
-        var result = await service.GetStockHistoryAsync("Test");
+        var result = await service.GetStockHistoryAsync("Test", CancellationToken.None);
         Assert.Equal(2, result.History.Count);
         Assert.Equal(StockApiError.None, result.ErrorType);
         Assert.Equal(new DateOnly(2026, 6, 27), result.History[0].Date);
@@ -76,7 +76,7 @@ public class StockServiceTests
 
         StockService service = new StockService(client, config, dbContext);
 
-        var result = await service.GetStockHistoryAsync("Test");
+        var result = await service.GetStockHistoryAsync("Test", CancellationToken.None);
 
         Assert.Equal(StockApiError.ExternalApiError, result.ErrorType);
     }
@@ -104,7 +104,7 @@ public class StockServiceTests
 
         StockService service = new StockService(client, config, dbContext);
 
-        var result = await service.GetStockHistoryAsync("TEST");
+        var result = await service.GetStockHistoryAsync("TEST", CancellationToken.None);
         Assert.Equal(StockApiError.NoData, result.ErrorType);
     }
 
@@ -130,7 +130,7 @@ public class StockServiceTests
 
         StockService service = new StockService(client, config, dbContext);
 
-        var result = await service.GetStockHistoryAsync(" ");
+        var result = await service.GetStockHistoryAsync(" ", CancellationToken.None);
         Assert.Equal(StockApiError.InvalidTicker, result.ErrorType);
     }
 }

@@ -18,11 +18,11 @@ public class EmailService
     public async Task SendReportAsync(UpdateReportEntity report)
     {
         var sender = _config["Email:Sender"];
-        var password = _config["Email:Password"];
+        var senderPassword = _config["Email:Password"];
         var recipient = _config["Email:Recipient"];
 
         if(string.IsNullOrWhiteSpace(sender) ||
-            string.IsNullOrWhiteSpace(password) ||
+            string.IsNullOrWhiteSpace(senderPassword) ||
             string.IsNullOrWhiteSpace(recipient))
         {
             throw new InvalidOperationException("Email configuration is missing");
@@ -43,7 +43,7 @@ public class EmailService
         using var smtp = new MailKit.Net.Smtp.SmtpClient();
 
         await smtp.ConnectAsync("smtp.gmail.com", 587, SecureSocketOptions.StartTls);
-        await smtp.AuthenticateAsync(sender, password);
+        await smtp.AuthenticateAsync(sender, senderPassword);
         await smtp.SendAsync(email);
         await smtp.DisconnectAsync(true);
     }

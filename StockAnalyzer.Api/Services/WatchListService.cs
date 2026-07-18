@@ -87,14 +87,14 @@ public class WatchListService
 
     }
 
-    public async  Task<List<AnalyzeValue>> AnalyzeWatchList(StockService service, Analyze analyze)
+    public async  Task<List<AnalyzeValue>> AnalyzeWatchList(StockService service, Analyze analyze, CancellationToken cancellationToken)
     {
         var foundTicker = _dbContext.Watchlist.Select(x => x.Ticker).ToList();
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         List<AnalyzeValue> analyzeValues = new List<AnalyzeValue>();
         foreach(var data in foundTicker)
         {
-            var historyResult = await service.GetStockHistoryAsync(data);
+            var historyResult = await service.GetStockHistoryAsync(data, cancellationToken);
             if(historyResult.ErrorType == StockApiError.None)
             {
                 if(historyResult.History.Count < 2)

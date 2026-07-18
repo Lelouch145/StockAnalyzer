@@ -17,7 +17,6 @@ builder.Services.AddHttpClient<StockService>();
 builder.Services.AddSingleton<Analyze>();
 builder.Services.AddScoped<WatchListService>();
 builder.Services.AddScoped<UpdateReport>();
-//builder.Services.AddHostedService<AutomaticUpdateService>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<WeeklyReportService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -45,10 +44,10 @@ await db.Database.MigrateAsync();
 
 app.MapGet("/", () => "Hello World!");
 // Endpointen för att få enbart historiken 
-app.MapGet("/stock/{ticker}", async (string ticker, StockService service) =>
+app.MapGet("/stock/{ticker}", async (string ticker, StockService service, CancellationToken cancellationToken) =>
 {
     // Skickar in ticker och väntar på svar
-    var result = await service.GetStockHistoryAsync(ticker);
+    var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
     // Om result ger nån av följande fel så får de deras felmeddelande
     if(result.ErrorType == StockApiError.InvalidTicker)
@@ -77,10 +76,10 @@ app.MapGet("/stock/{ticker}", async (string ticker, StockService service) =>
 
 });
 // Får historiken och skickar till analysen
-app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, StockService service) =>
+app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, StockService service, CancellationToken cancellationToken) =>
 {
 
-    var result = await service.GetStockHistoryAsync(ticker);
+    var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
     if(result.ErrorType == StockApiError.InvalidTicker)
     {
@@ -120,9 +119,9 @@ app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, Sto
     // Skriver ut analysen om aktien
     return Results.Ok(analysisResult);
 });
-app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service) =>
+app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service, CancellationToken cancellationToken) =>
 {
-    var found = await service.GetStockHistoryAsync(ticker);
+    var found = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
     if (found.ErrorType == StockApiError.NoData)
     {
@@ -166,9 +165,9 @@ app.MapDelete("/watchlist/{ticker}", (string ticker, WatchListService service) =
     } 
     return Results.Ok();
 });
-app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockService service, Analyze analyze) =>
+app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockService service, Analyze analyze, CancellationToken cancellationToken) =>
 {
-    var found = await watchList.AnalyzeWatchList(service, analyze);
+    var found = await watchList.AnalyzeWatchList(service, analyze, cancellationToken);
     if(found == null)
     {
         return Results.BadRequest();

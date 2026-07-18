@@ -48,7 +48,7 @@ public class DatabasTest
         StockService stockService = new StockService(alphaVantageJson, config, dbContext);
 
         
-        var test = await stockService.GetStockHistoryAsync("TEST");
+        var test = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
         DateOnly expectedDate = new DateOnly(2026, 06, 26);
         Assert.Equal(2, dbContext.StockHistories.Count());
         var foundRow = dbContext.StockHistories.FirstOrDefault(x => x.Ticker == "TEST" && x.Date == expectedDate);
@@ -96,7 +96,7 @@ public class DatabasTest
 
 
         StockService stockService = new StockService(httpClient, config, dbContext);
-        var result = await stockService.GetStockHistoryAsync("TEST");
+        var result = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
         var row = dbContext.StockHistories.FirstOrDefault(x => x.Ticker == "TEST");
         Assert.NotNull(result);
         Assert.Single(dbContext.StockHistories);
@@ -139,7 +139,7 @@ public class DatabasTest
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
         StockService stockService = new StockService(httpClient, config, dbContext);
 
-        var test = await stockService.GetStockHistoryAsync("TEST");
+        var test = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
         Assert.Equal(2, dbContext.StockHistories.Count());
         var rows = dbContext.StockHistories
             .Where(x => x.Ticker == "TEST")
@@ -149,7 +149,7 @@ public class DatabasTest
             row.FetchedAtUtc = DateTime.UtcNow.AddDays(-1);
         }
         dbContext.SaveChanges();
-        var test2 = await stockService.GetStockHistoryAsync("TEST");
+        var test2 = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
         Assert.Equal(2, dbContext.StockHistories.Count());
     }
 }

@@ -45,7 +45,7 @@ public class StockService
         return result;
     }
     // Hämtar Stock historik från extärn api. Ticker är aktire förkortning
-    public async Task<StockHistoryResult> GetStockHistoryAsync(string ticker)
+    public async Task<StockHistoryResult> GetStockHistoryAsync(string ticker, CancellationToken cancellationToken)
     {
         
         if (string.IsNullOrWhiteSpace(ticker))
@@ -62,7 +62,7 @@ public class StockService
         var fetchedAtUtc = DateTime.UtcNow;
         // Hämtar tickern från CacheMetadata
         var metaData = await _dbContext.CacheMetadata
-            .FirstOrDefaultAsync(x => x.Ticker == ticker);
+            .FirstOrDefaultAsync(x => x.Ticker == ticker, cancellationToken);
         // Kontrollerar om meta data inte är null
         if(metaData != null)
         {
@@ -75,7 +75,7 @@ public class StockService
                 var databasAktie = await _dbContext.StockHistories
                     .Where(x => x.Ticker == ticker)
                     .OrderByDescending(x => x.Date)
-                    .ToListAsync();
+                    .ToListAsync(cancellationToken);
                 
                 List<StockHistory> listForDatabas = new List<StockHistory>();
                 // loopar igenom listan som jag har skapat i databasAktie
@@ -110,7 +110,7 @@ public class StockService
         // Skickar ApiKey och ticker till extärna api för aktie data
         string url = $"https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol={ticker}&apikey={apiKey}";
         // Väntar på response från extärna api
-        var response = await _httpClient.GetAsync(url);
+        var response = await _httpClient.GetAsync(url, cancellationToken);
         // Om extärna api inte ger en success status kod
         if (!response.IsSuccessStatusCode)
         {
@@ -122,7 +122,7 @@ public class StockService
             };
         }
         // väntar på response så den innehåll skas läsas som sträng
-        var json = await response.Content.ReadAsStringAsync();
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
 
         // av serialiserar json så den matchar AlphaVantageJson annars går det inte
         var answer = JsonSerializer.Deserialize<AlphaVantageJson>(json);
@@ -160,7 +160,7 @@ public class StockService
     
         var existingRows = await _dbContext.StockHistories
             .Where(x => x.Ticker == ticker)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // for-loop som tar daglig data från answer
         foreach (var data in answer.Daily)
@@ -224,7 +224,7 @@ public class StockService
         var stockHistories = stockHistory.OrderByDescending(t => t.Date).ToList();
         // Om allt går bra så returnerar listan och assignar den som History
         // Och History är baserat på StockHistory modellen.
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
         return new StockHistoryResult
         {
             History = stockHistories,

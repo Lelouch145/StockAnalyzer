@@ -15,9 +15,9 @@ public class UpdateReport
     {
         _dbContext = dbContext;
     }
-    public  async Task<UpdateReportEntity?> GenerateReportAsync(WatchListService watchList, StockService service, Analyze analyze)
+    public  async Task<UpdateReportEntity?> GenerateReportAsync(WatchListService watchList, StockService service, Analyze analyze, CancellationToken cancellationToken)
     {
-        var analyzeValues = await watchList.AnalyzeWatchList(service, analyze);
+        var analyzeValues = await watchList.AnalyzeWatchList(service, analyze, cancellationToken);
 
         if(analyzeValues == null)
         {
