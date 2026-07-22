@@ -1,4 +1,4 @@
-namespace StockAnalyzer.Api.Models;
+namespace StockAnalyzer.Api.Models.Response;
 using System.Diagnostics.Tracing;
 
 public enum StockApiError
@@ -7,6 +7,8 @@ public enum StockApiError
     InvalidTicker,
     RateLimit,
     ExternalApiError,
-    NoData
+    NoData,
+    ConfigurationError,
+    ValidationError
 
 }

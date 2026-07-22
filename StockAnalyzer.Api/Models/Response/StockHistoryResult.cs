@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Net.Http.Headers;
 
-namespace StockAnalyzer.Api.Models;
+namespace StockAnalyzer.Api.Models.Response;
 
 public class StockHistoryResult
 {

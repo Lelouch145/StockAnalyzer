@@ -9,7 +9,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.AlphaVantage;
+using StockAnalyzer.Api.Models.Response;
+
 
 
 

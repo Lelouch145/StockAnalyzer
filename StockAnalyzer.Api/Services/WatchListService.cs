@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.Response;
 
 namespace StockAnalyzer.Api.Services;
 

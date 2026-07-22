@@ -3,7 +3,8 @@ using System.Net;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore.Update;
 using Microsoft.VisualBasic;
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.AlphaVantage;
+using StockAnalyzer.Api.Models.Response;
 
 namespace StockAnalyzer.Api.Services;
 

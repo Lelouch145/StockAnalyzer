@@ -1,4 +1,4 @@
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.Response;
 using StockAnalyzer.Api.Services;
 
 namespace StockAnalyzer.Tests;

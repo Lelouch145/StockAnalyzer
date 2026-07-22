@@ -1,4 +1,4 @@
-namespace StockAnalyzer.Api.Models;
+namespace StockAnalyzer.Api.Models.Response;
 
 
 public class StockResult

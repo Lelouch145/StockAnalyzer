@@ -3,7 +3,7 @@ namespace StockAnalyzer.Tests;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.Response;
 using System.Net;
 using System.Text;
 using StockAnalyzer.Api.Services;

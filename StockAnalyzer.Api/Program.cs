@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
-using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.Response;
 using StockAnalyzer.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -19,6 +19,7 @@ builder.Services.AddScoped<WatchListService>();
 builder.Services.AddScoped<UpdateReport>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<WeeklyReportService>();
+builder.Services.AddHttpClient<StockNewsService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 
@@ -42,7 +43,6 @@ await db.Database.MigrateAsync();
 
 
 
-app.MapGet("/", () => "Hello World!");
 // Endpointen för att få enbart historiken 
 app.MapGet("/stock/{ticker}", async (string ticker, StockService service, CancellationToken cancellationToken) =>
 {
@@ -196,6 +196,11 @@ app.MapPost("/reports/weekly/run", async (WeeklyReportService reportService, Can
     return Results.Ok();
 
 
+
+});
+app.MapGet("/stock/{ticker}/news", async (string ticker, DateOnly? fromDate, DateOnly? toDate, StockNewsService service, CancellationToken cancellationToken) =>
+{
+    return await service.GetNewsAsync(ticker, fromDate, toDate, cancellationToken);
 
 });
 

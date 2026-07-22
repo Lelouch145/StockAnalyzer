@@ -1,0 +1,223 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.VisualBasic;
+using SQLitePCL;
+using StockAnalyzer.Api.Models.AlphaVantage;
+using StockAnalyzer.Api.Models.Response;
+
+
+namespace StockAnalyzer.Api.Services;
+
+public class StockNewsService
+{
+    private readonly HttpClient _httpClient;
+    private readonly IConfiguration _config;
+
+    public StockNewsService(HttpClient httpClient, IConfiguration config)
+    {
+        _httpClient = httpClient;
+        _config = config;
+    }
+
+
+    private DateTime? parsedTime(string timePublished)
+    {
+        if(DateTime.TryParseExact(timePublished, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal
+            |DateTimeStyles.AdjustToUniversal, out DateTime publishedAtUtc))
+        {
+            return publishedAtUtc;
+        }
+        return null;
+    }
+    private decimal? parsedDecimal(string value)
+    {
+        if(decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal score))
+        {
+            return score;
+        }
+        return null;
+        
+    }
+    public async Task<StockNewsResult> GetNewsAsync(string ticker, DateOnly? fromDate, DateOnly? toDate, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(ticker))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.InvalidTicker,
+                Message = "Ticker cant be empty"
+            };
+        }
+
+        ticker = ticker.Trim().ToUpperInvariant();
+
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var tomorrow = today.AddDays(1);
+        if(toDate == tomorrow ||toDate > tomorrow)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ValidationError,
+                Message = "To date cant be tomorrow or a future date"
+            };
+        }
+        if(fromDate == tomorrow || fromDate > tomorrow)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ValidationError,
+                Message = "From date cant be tomorrow or a future date"
+            };
+        }
+        if(fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ValidationError,
+                Message = "From date cant be a later date than toDate"
+            };
+        }
+
+        string? apiKey = _config["AlphaVantage:ApiKey"];
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ConfigurationError,
+                Message = "Api key is missing!!"
+            };
+        }
+
+        string baseAddress = $"https://www.alphavantage.co/query?";
+
+        List<string> queryParts = new List<string>()
+        {
+            "function=NEWS_SENTIMENT",
+            "tickers=" + Uri.EscapeDataString(ticker),
+            "apikey=" + Uri.EscapeDataString(apiKey)
+
+        };
+
+        if (fromDate.HasValue)
+        {
+            string timeFrom = fromDate.Value.ToString("yyyyMMdd") + "T0000";
+            queryParts.Add("time_from=" + Uri.EscapeDataString(timeFrom));
+        }
+        if (toDate.HasValue)
+        {
+            string dateTo = toDate.Value.ToString("yyyyMMdd") + "T2359";
+            queryParts.Add("time_to=" + Uri.EscapeDataString(dateTo));
+        }
+
+        string queryStrings = string.Join("&", queryParts);
+
+        string completeUrl = baseAddress + queryStrings;
+
+        using var response = await _httpClient.GetAsync(completeUrl, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ExternalApiError,
+                Message = "Problem from AlphaVantage api"
+            };
+        }
+
+        var readResponse = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        var apiResponse = JsonSerializer.Deserialize<AlphaVantageNewsResponse>(readResponse);
+
+        if(apiResponse == null)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ExternalApiError,
+                Message = "The response from api is empty"
+            };
+        }
+        if (!string.IsNullOrWhiteSpace(apiResponse.Information))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.RateLimit,
+                Message = apiResponse.Information
+            };
+        }
+        if(apiResponse.Feed == null || apiResponse.Feed.Count == 0)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.NoData,
+                Message = "The feed from AlphaVantage is empty"
+            };
+        }
+
+
+        List<StockNews> stockNews = new List<StockNews>();
+
+        foreach(var data in apiResponse.Feed)
+        {
+            var sentiment = data.TickerSentiment.FirstOrDefault(t => t.Ticker == ticker);
+
+            if(sentiment == null)
+            {
+                continue;
+            }
+            var parsedScore = parsedDecimal(sentiment.SentimentScore);
+            if(parsedScore == null)
+            {
+                continue;
+            }
+            var relevanceScore = parsedDecimal(sentiment.RelevanceScore);
+            if(relevanceScore == null)
+            {
+                continue;
+            }
+            var publishedTime = parsedTime(data.TimePublished);
+            
+            if(publishedTime == null)
+            {
+                continue;
+            }
+            
+            StockNews news = new StockNews
+            {
+                Ticker = ticker,
+                Title = data.Title,
+                Summary = data.Summary,
+                Source = data.Source,
+                PublishedAtUtc = publishedTime.Value,
+                SentimentScore = parsedScore.Value,
+                RelevanceScore = relevanceScore.Value,
+                Url = data.Url,
+                
+                
+            };
+            stockNews.Add(news);
+        }
+
+        if(stockNews.Count == 0)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.NoData,
+                Message = "No data has been added"
+            };
+        }
+        return new StockNewsResult
+        {
+            News = stockNews
+        };
+
+
+
+
+    }
+
+
+}
