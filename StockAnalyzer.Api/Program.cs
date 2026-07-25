@@ -20,6 +20,7 @@ builder.Services.AddScoped<UpdateReport>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<WeeklyReportService>();
 builder.Services.AddHttpClient<StockNewsService>();
+builder.Services.AddHttpClient<AnalystConsensusService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 
@@ -200,8 +201,64 @@ app.MapPost("/reports/weekly/run", async (WeeklyReportService reportService, Can
 });
 app.MapGet("/stock/{ticker}/news", async (string ticker, DateOnly? fromDate, DateOnly? toDate, StockNewsService service, CancellationToken cancellationToken) =>
 {
-    return await service.GetNewsAsync(ticker, fromDate, toDate, cancellationToken);
+    var result =  await service.GetNewsAsync(ticker, fromDate, toDate, cancellationToken);
 
+    if(result.ErrorType == StockApiError.InvalidTicker)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    else if(result.ErrorType == StockApiError.ValidationError)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    else if(result.ErrorType == StockApiError.ConfigurationError)
+    {
+        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status500InternalServerError);
+    }
+    else if(result.ErrorType == StockApiError.ExternalApiError)
+    {
+        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status502BadGateway);
+    }
+    else if(result.ErrorType == StockApiError.RateLimit)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    else if(result.ErrorType == StockApiError.NoData)
+    {
+        return Results.NotFound(result.Message);
+    }
+
+    return Results.Ok(result);
+
+});
+
+app.MapGet("/stock/{ticker}/analystConsensus", async (string ticker, CancellationToken cancellationToken, AnalystConsensusService service) =>
+{
+   var result = await service.GetAnalystConsensusAsync(ticker, cancellationToken); 
+
+    if(result.ErrorType == StockApiError.ConfigurationError)
+    {
+        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status500InternalServerError);
+    }
+    else if(result.ErrorType == StockApiError.ExternalApiError)
+    {
+        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status502BadGateway);
+    }
+    else if(result.ErrorType == StockApiError.InvalidTicker)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    else if(result.ErrorType == StockApiError.NoData)
+    {
+        return Results.NotFound(result.Message);
+    }
+    else if(result.ErrorType == StockApiError.RateLimit)
+    {
+        return Results.BadRequest(result.Message);
+    }
+
+
+   return Results.Ok(result);
 });
 
 

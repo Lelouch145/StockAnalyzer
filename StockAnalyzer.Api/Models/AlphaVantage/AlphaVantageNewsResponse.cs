@@ -5,6 +5,10 @@ public class AlphaVantageNewsResponse
 {
     [JsonPropertyName("Information")]
     public string? Information {get;set;} 
+    [JsonPropertyName("Note")]
+    public string? Note {get;set;}
+    [JsonPropertyName("Error Message")]
+    public string? ErrorMessage {get;set;}
     [JsonPropertyName("feed")]
     public List<AlphaVantageNewsArticle> Feed {get;set;} = new List<AlphaVantageNewsArticle>();
 

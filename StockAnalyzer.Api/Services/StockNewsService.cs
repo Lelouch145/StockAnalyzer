@@ -140,7 +140,7 @@ public class StockNewsService
                 Message = "The response from api is empty"
             };
         }
-        if (!string.IsNullOrWhiteSpace(apiResponse.Information))
+        else if (!string.IsNullOrWhiteSpace(apiResponse.Information))
         {
             return new StockNewsResult
             {
@@ -148,7 +148,7 @@ public class StockNewsService
                 Message = apiResponse.Information
             };
         }
-        if(apiResponse.Feed == null || apiResponse.Feed.Count == 0)
+        else if(apiResponse.Feed == null || apiResponse.Feed.Count == 0)
         {
             return new StockNewsResult
             {
@@ -157,6 +157,22 @@ public class StockNewsService
             };
         }
 
+        else if (!string.IsNullOrWhiteSpace(apiResponse.Note))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.RateLimit,
+                Message = apiResponse.Note
+            };
+        }
+        else if (!string.IsNullOrWhiteSpace(apiResponse.ErrorMessage))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ExternalApiError,
+                Message = apiResponse.ErrorMessage
+            };
+        }
 
         List<StockNews> stockNews = new List<StockNews>();
 
