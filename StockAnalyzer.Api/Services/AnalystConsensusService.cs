@@ -1,5 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using StockAnalyzer.Api.Data;
+using StockAnalyzer.Api.Data.Entities;
 using StockAnalyzer.Api.Models.AlphaVantage;
 using StockAnalyzer.Api.Models.Response;
 
@@ -9,11 +13,14 @@ public class AnalystConsensusService
 {
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
+    private readonly AppDbContext _dbContext;
 
-    public AnalystConsensusService(HttpClient httpClient, IConfiguration config)
+
+    public AnalystConsensusService(HttpClient httpClient, IConfiguration config, AppDbContext dbContext)
     {
         _httpClient = httpClient;
         _config = config;
+        _dbContext = dbContext;
     }
 
     private decimal? GetDecimal (string? value)
@@ -43,6 +50,30 @@ public class AnalystConsensusService
             };
         }
         ticker = ticker.Trim().ToUpperInvariant();
+        var fetchedAtUtc = DateTime.UtcNow;
+        var cacheCutoffUtc = DateTime.UtcNow.AddHours(-6);
+        var cacheData =  await _dbContext.AnalystConsensusCaches.FirstOrDefaultAsync(t => t.Ticker == ticker, cancellationToken);
+
+        if(cacheData != null)
+        {
+            if(cacheData.LastFetchedAtUtc >= cacheCutoffUtc)
+            {
+                AnalystConsensusResponse cachemapping = new AnalystConsensusResponse
+                {
+                    Ticker = ticker,
+                    TargetPrice = cacheData.TargetPrice,
+                    StrongBuy = cacheData.StrongBuy,
+                    Buy = cacheData.Buy,
+                    Hold = cacheData.Hold,
+                    Sell = cacheData.Sell,
+                    StrongSell = cacheData.StrongSell,
+                    TotalAnalysts = cacheData.TotalAnalysts
+                };
+                return cachemapping;
+            }
+        }
+
+
 
         var apiKey = _config["AlphaVantage:ApiKey"];
 
@@ -154,7 +185,37 @@ public class AnalystConsensusService
             StrongSell = strongSell,
             TotalAnalysts = totalAnalyst
         };
+        if(cacheData == null)
+        {
+            AnalystConsensusCache newCacheData = new AnalystConsensusCache
+            {
+                Ticker = ticker,
+                TargetPrice = analyst.TargetPrice,
+                StrongBuy = analyst.StrongBuy,
+                Buy = analyst.Buy,
+                Hold = analyst.Hold,
+                Sell = analyst.Sell,
+                StrongSell = analyst.StrongSell,
+                TotalAnalysts = analyst.TotalAnalysts,
+                LastFetchedAtUtc = fetchedAtUtc
 
+            };
+            _dbContext.AnalystConsensusCaches.Add(newCacheData);
+        }
+        else
+        {
+            cacheData.Ticker = ticker;
+            cacheData.TargetPrice = analyst.TargetPrice;
+            cacheData.StrongBuy = analyst.StrongBuy;
+            cacheData.Buy = analyst.Buy;
+            cacheData.Hold = analyst.Hold;
+            cacheData.Sell = analyst.Sell;
+            cacheData.StrongSell = analyst.StrongSell;
+            cacheData.TotalAnalysts = analyst.TotalAnalysts;
+            cacheData.LastFetchedAtUtc = fetchedAtUtc;
+
+        }
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return analyst;
 

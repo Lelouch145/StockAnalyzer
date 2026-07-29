@@ -9,6 +9,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using System.Threading.RateLimiting;
+using Org.BouncyCastle.Ocsp;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
@@ -21,6 +23,23 @@ builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<WeeklyReportService>();
 builder.Services.AddHttpClient<StockNewsService>();
 builder.Services.AddHttpClient<AnalystConsensusService>();
+builder.Services.AddRateLimiter(configureOptions =>
+{
+    configureOptions.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+   configureOptions.AddPolicy<string>("stockApiPolicy", httpContext =>
+   {
+        var partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ =>  new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 3,
+            Window = TimeSpan.FromSeconds(30),
+            QueueLimit = 0,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+        });
+
+   });
+});
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseSqlite( 
@@ -29,7 +48,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 });
 
 var app = builder.Build();
-
+app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
@@ -75,7 +94,8 @@ app.MapGet("/stock/{ticker}", async (string ticker, StockService service, Cancel
     var found = service.StockResult(result.History, ticker);
     return Results.Ok(found);
 
-});
+})
+.RequireRateLimiting("stockApiPolicy");
 // Får historiken och skickar till analysen
 app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, StockService service, CancellationToken cancellationToken) =>
 {
@@ -129,7 +149,8 @@ app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service
         return Results.BadRequest();
     }
     return Results.Ok(found);
-});
+})
+.RequireRateLimiting("stockApiPolicy");
 app.MapPost("/watchlist/{ticker}", (string ticker, WatchListService service) =>
 {
     var result = service.AddTicker(ticker);
@@ -230,7 +251,8 @@ app.MapGet("/stock/{ticker}/news", async (string ticker, DateOnly? fromDate, Dat
 
     return Results.Ok(result);
 
-});
+})
+.RequireRateLimiting("stockApiPolicy");
 
 app.MapGet("/stock/{ticker}/analystConsensus", async (string ticker, CancellationToken cancellationToken, AnalystConsensusService service) =>
 {
@@ -259,7 +281,8 @@ app.MapGet("/stock/{ticker}/analystConsensus", async (string ticker, Cancellatio
 
 
    return Results.Ok(result);
-});
+})
+.RequireRateLimiting("stockApiPolicy");
 
 
 app.Run();

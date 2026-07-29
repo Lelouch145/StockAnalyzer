@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.VisualBasic;
 using SQLitePCL;
+using StockAnalyzer.Api.Data;
+using StockAnalyzer.Api.Data.Entities;
 using StockAnalyzer.Api.Models.AlphaVantage;
 using StockAnalyzer.Api.Models.Response;
 
@@ -14,11 +18,13 @@ public class StockNewsService
 {
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
+    private readonly AppDbContext _dbContext;
 
-    public StockNewsService(HttpClient httpClient, IConfiguration config)
+    public StockNewsService(HttpClient httpClient, IConfiguration config, AppDbContext dbContext)
     {
         _httpClient = httpClient;
         _config = config;
+        _dbContext = dbContext;
     }
 
 
@@ -53,6 +59,22 @@ public class StockNewsService
 
         ticker = ticker.Trim().ToUpperInvariant();
 
+        if(fromDate == null)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ValidationError,
+                Message = "From date is wrong"
+            };
+        }
+        else if(toDate == null)
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ValidationError,
+                Message = "To date is wrong"
+            };
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var tomorrow = today.AddDays(1);
@@ -81,6 +103,73 @@ public class StockNewsService
             };
         }
 
+        var fetchedAtUtc = DateTime.UtcNow;
+        var cacheCutOffUtc = fetchedAtUtc.AddHours(-6);
+
+
+        var apiFromDate = fromDate;
+        var apiToDate = toDate;
+        List<DateOnly>? missingDays = null;
+        if(fromDate.HasValue && toDate.HasValue)
+        {
+            var cacheData =  await _dbContext.StockNewsCacheDays.Where(t => t.Ticker == ticker 
+            && t.Date >= fromDate.Value && t.Date <= toDate.Value
+            && t.LastFetchedAtUtc >= cacheCutOffUtc).Select(t => t.Date).ToListAsync(cancellationToken);
+            List<DateOnly> dates = new List<DateOnly>();
+
+            var from_Date = fromDate.Value;
+            while(from_Date <= toDate.Value)
+            {
+                dates.Add(from_Date);
+                from_Date = from_Date.AddDays(1);
+            }
+            var daysMissing = dates.Where(date => !cacheData.Contains(date)).ToList();
+
+            missingDays = daysMissing;
+            if(missingDays.Count == 0)
+            {
+                var fromDateTime = fromDate.Value.ToDateTime(TimeOnly.MinValue);
+                var toDateTimeExclusive = toDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                var cacheNews = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker && 
+                t.TimePublishedUtc >= fromDateTime 
+                && t.TimePublishedUtc < toDateTimeExclusive).Select(cache => new StockNews
+                {
+                    Ticker = ticker,
+                    Title = cache.Title,
+                    Summary = cache.Summary,
+                    Source = cache.Source,
+                    Url = cache.Url,
+                    PublishedAtUtc = cache.TimePublishedUtc,
+                    RelevanceScore = cache.RelevanceScore,
+                    SentimentScore = cache.TickerSentimentScore,
+                    SentimentLabel = cache.TickerSentimentLabel
+                }).ToListAsync(cancellationToken);
+                if(cacheNews.Count == 0)
+                {
+                    return new StockNewsResult
+                    {
+                        ErrorType = StockApiError.NoData,
+                        Message = "Database no data"
+                    };
+                }
+                else
+                {
+                    return new StockNewsResult
+                    {
+                        News = cacheNews
+                    };
+                }
+
+            }
+            apiFromDate = missingDays.Min();
+            apiToDate = missingDays.Max();
+
+
+        }
+
+
+
+
         string? apiKey = _config["AlphaVantage:ApiKey"];
 
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -102,17 +191,16 @@ public class StockNewsService
 
         };
 
-        if (fromDate.HasValue)
+        if (apiFromDate.HasValue)
         {
-            string timeFrom = fromDate.Value.ToString("yyyyMMdd") + "T0000";
+            string timeFrom = apiFromDate.Value.ToString("yyyyMMdd") + "T0000";
             queryParts.Add("time_from=" + Uri.EscapeDataString(timeFrom));
         }
-        if (toDate.HasValue)
+        if (apiToDate.HasValue)
         {
-            string dateTo = toDate.Value.ToString("yyyyMMdd") + "T2359";
+            string dateTo = apiToDate.Value.ToString("yyyyMMdd") + "T2359";
             queryParts.Add("time_to=" + Uri.EscapeDataString(dateTo));
         }
-
         string queryStrings = string.Join("&", queryParts);
 
         string completeUrl = baseAddress + queryStrings;
@@ -216,6 +304,79 @@ public class StockNewsService
             };
             stockNews.Add(news);
         }
+        if(missingDays != null)
+        {
+            var existingUrls = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker).Select(t => t.Url)
+            .ToListAsync(cancellationToken);
+            var newsToSave = stockNews.Where(t => t.PublishedAtUtc.HasValue && 
+            missingDays.Contains(DateOnly.FromDateTime(t.PublishedAtUtc.Value)) && !existingUrls.Contains(t.Url)).ToList();
+
+            var existingCacheDays = await _dbContext.StockNewsCacheDays.Where(t => t.Ticker == ticker).ToListAsync(cancellationToken);
+
+            foreach(var data in newsToSave)
+            {
+                StockNewsCache newsCache = new StockNewsCache
+                {
+                    Ticker = ticker,
+                    Title = data.Title,
+                    Summary = data.Summary,
+                    Source = data.Source,
+                    Url = data.Url,
+                    TimePublishedUtc = data.PublishedAtUtc ?? throw new InvalidOperationException("PublishedAtUtc saknas"),
+                    RelevanceScore = data.RelevanceScore,
+                    TickerSentimentScore = data.SentimentScore,
+                    TickerSentimentLabel = data.SentimentLabel
+                };
+                _dbContext.StockNewsCaches.Add(newsCache);
+
+            }
+
+            foreach(var update in missingDays)
+            {
+                var existingCacheDate = existingCacheDays.FirstOrDefault(t => t.Date == update);
+
+                if(existingCacheDate != null)
+                {
+                    existingCacheDate.LastFetchedAtUtc = fetchedAtUtc;
+                }
+                else
+                {
+                    StockNewsCacheDay cacheDay = new StockNewsCacheDay
+                    {
+                        Ticker = ticker,
+                        Date = update,
+                        LastFetchedAtUtc = fetchedAtUtc
+                    };
+                    _dbContext.StockNewsCacheDays.Add(cacheDay);
+                }
+            }
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+        
+            var getStockNewsCaches = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker && 
+            t.TimePublishedUtc >= fromDate.Value.ToDateTime(TimeOnly.MinValue) 
+            && t.TimePublishedUtc < toDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue)).ToListAsync(cancellationToken);
+
+            var combinedNews = getStockNewsCaches.Select(t => new StockNews
+            {
+                Ticker = ticker,
+                Title = t.Title,
+                Summary = t.Summary,
+                Source = t.Source,
+                Url = t.Url,
+                PublishedAtUtc = t.TimePublishedUtc,
+                RelevanceScore = t.RelevanceScore,
+                SentimentScore = t.TickerSentimentScore,
+                SentimentLabel = t.TickerSentimentLabel
+            }).ToList();
+            return new StockNewsResult
+            {
+                News = combinedNews
+            };
+
+        }
+
+
 
         if(stockNews.Count == 0)
         {

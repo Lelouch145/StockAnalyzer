@@ -17,6 +17,40 @@ namespace StockAnalyzer.Api.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "8.0.28");
 
+            modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.AnalystConsensusCache", b =>
+                {
+                    b.Property<string>("Ticker")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Buy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Hold")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastFetchedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Sell")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("StrongBuy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("StrongSell")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("TargetPrice")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TotalAnalysts")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Ticker");
+
+                    b.ToTable("AnalystConsensusCaches");
+                });
+
             modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.StockHistoryEntity", b =>
                 {
                     b.Property<int>("Id")
@@ -51,6 +85,71 @@ namespace StockAnalyzer.Api.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("StockHistories");
+                });
+
+            modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.StockNewsCache", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("RelevanceScore")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Ticker")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TickerSentimentLabel")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("TickerSentimentScore")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("TimePublishedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StockNewsCaches");
+                });
+
+            modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.StockNewsCacheDay", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastFetchedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Ticker")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StockNewsCacheDays");
                 });
 
             modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.WatchList", b =>
