@@ -299,6 +299,7 @@ public class StockNewsService
                 SentimentScore = parsedScore.Value,
                 RelevanceScore = relevanceScore.Value,
                 Url = data.Url,
+                SentimentLabel = sentiment.SentimentLabel
                 
                 
             };
