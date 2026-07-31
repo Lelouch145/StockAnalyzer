@@ -236,12 +236,12 @@ public class StockNewsService
                 Message = apiResponse.Information
             };
         }
-        else if(apiResponse.Feed == null || apiResponse.Feed.Count == 0)
+        else if(apiResponse.Feed == null)
         {
             return new StockNewsResult
             {
                 ErrorType = StockApiError.NoData,
-                Message = "The feed from AlphaVantage is empty"
+                Message = "The feed from AlphaVantage is missing"
             };
         }
 
