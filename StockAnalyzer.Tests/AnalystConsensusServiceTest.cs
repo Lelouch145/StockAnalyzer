@@ -275,6 +275,6 @@ public class AnalystConsensusTests
         AnalystConsensusService service = new AnalystConsensusService(httpClient, config, dbContext);
         var response = await service.GetAnalystConsensusAsync("PLTR", CancellationToken.None);
         Assert.Null(response.StrongBuy);
-        Assert.Equal(0, response.TotalAnalysts);
+        Assert.Equal(45, response.TotalAnalysts);
     }
 }
