@@ -5,9 +5,9 @@ public class WeeklyReportService
     private readonly WatchListService _watchList;
     private readonly StockService _stockService;
     private readonly Analyze _analyze;
-    private readonly UpdateReport _updateReport;
-    private readonly EmailService _emailService;
-    public WeeklyReportService( WatchListService watchList, StockService stockService, Analyze analyze, UpdateReport updateReport, EmailService emailService)
+    private readonly IUpdateReport _updateReport;
+    private readonly IEmailService _emailService;
+    public WeeklyReportService( WatchListService watchList, StockService stockService, Analyze analyze, IUpdateReport updateReport, IEmailService emailService)
     {
 
         _watchList = watchList;

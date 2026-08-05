@@ -7,7 +7,7 @@ using System.Net.Mail;
 
 namespace StockAnalyzer.Api.Services;
 
-public class UpdateReport
+public class UpdateReport : IUpdateReport
 {
     private readonly AppDbContext _dbContext;
 

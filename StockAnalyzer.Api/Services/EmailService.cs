@@ -6,7 +6,7 @@ using MailKit.Security;
 
 namespace StockAnalyzer.Api.Services;
 
-public class EmailService
+public class EmailService : IEmailService
 {
     private readonly IConfiguration _config;
 
