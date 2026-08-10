@@ -21,6 +21,7 @@ builder.Services.AddScoped<WatchListService>();
 builder.Services.AddScoped<IUpdateReport, UpdateReport>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<WeeklyReportService>();
+builder.Services.AddScoped<StockAnalyseV2>();
 builder.Services.AddHttpClient<StockNewsService>();
 builder.Services.AddHttpClient<AnalystConsensusService>();
 builder.Services.AddRateLimiter(configureOptions =>
@@ -284,6 +285,43 @@ app.MapGet("/stock/{ticker}/analystConsensus", async (string ticker, Cancellatio
 })
 .RequireRateLimiting("stockApiPolicy");
 
+app.MapGet("/stock/{ticker}/analysV2", async (StockService service, string ticker, CancellationToken cancellationToken, StockAnalyseV2 analys ) =>
+{
+    ticker = ticker.Trim().ToUpperInvariant();
+    var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
+        if(result.ErrorType == StockApiError.InvalidTicker)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    if(result.ErrorType == StockApiError.ExternalApiError)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    if(result.ErrorType == StockApiError.NoData)
+    {
+        return Results.NotFound(result.Message);
+    }
+    if(result.ErrorType == StockApiError.RateLimit)
+    {
+        return Results.BadRequest(result.Message);
+    }
+    if(result.History.Count < 30)
+    {
+        return Results.BadRequest("At least 30 days of history are required");
+    }
+    var found = service.StockResult(result.History, ticker);
+    if(found == null)
+    {
+        return Results.BadRequest("Could not fetch stock data");
+    }
+    var analysisResult = analys.Analyze(result.History, found);
+    if(analysisResult.ErrorType != StockAnalyzeError.None)
+    {
+        return Results.BadRequest(analysisResult.ErrorType);
+    }
+    return Results.Ok(analysisResult);
+})
+.RequireRateLimiting("stockApiPolicy");
 
 app.Run();
 public partial class Program { }
