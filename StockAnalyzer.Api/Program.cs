@@ -188,7 +188,7 @@ app.MapDelete("/watchlist/{ticker}", (string ticker, WatchListService service) =
     } 
     return Results.Ok();
 });
-app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockService service, Analyze analyze, CancellationToken cancellationToken) =>
+app.MapGet("/watchlist/analysis", async (WatchListService watchList, StockService service, StockAnalyseV2 analyze, CancellationToken cancellationToken) =>
 {
     var found = await watchList.AnalyzeWatchList(service, analyze, cancellationToken);
     if(found == null)

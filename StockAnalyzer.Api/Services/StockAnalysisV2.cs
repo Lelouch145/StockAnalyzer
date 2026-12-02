@@ -494,6 +494,19 @@ public class StockAnalyseV2
 
         
 
+        var directionScore = totalScore.TrendScore + totalScore.MomentumScore
+            + totalScore.VolumeScore + totalScore.RangePositionScore;
+        if (directionScore is null)
+        {
+            return new AnalyzeValueV2 { ErrorType = StockAnalyzeError.ValidationProblem };
+        }
+
+        analyzeValue.Signal = directionScore.Value switch
+        {
+            >= 3 => "Bullish",
+            <= -3 => "Bearish",
+            _ => "Neutral"
+        };
         analyzeValue.TrendScore = totalScore.TrendScore;
         analyzeValue.TotalScore = totalScore.TotalScore;
         analyzeValue.MomentumScore = totalScore.MomentumScore;

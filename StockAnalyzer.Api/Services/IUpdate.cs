@@ -4,5 +4,5 @@ using StockAnalyzer.Api.Services;
 public interface IUpdateReport
 {
     Task <UpdateReportEntity?> GenerateReportAsync (WatchListService watchList, StockService stockService
-    ,Analyze analyze, CancellationToken cancellationToken);
+    ,StockAnalyseV2 analyze, CancellationToken cancellationToken);
 }

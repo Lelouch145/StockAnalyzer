@@ -87,41 +87,23 @@ public class WatchListService
 
     }
 
-    public async  Task<List<AnalyzeValue>> AnalyzeWatchList(StockService service, Analyze analyze, CancellationToken cancellationToken)
+    public async  Task<List<AnalyzeValueV2>> AnalyzeWatchList(StockService service, StockAnalyseV2 analyze, CancellationToken cancellationToken)
     {
-        var foundTicker = _dbContext.Watchlist.Select(x => x.Ticker).ToList();
-        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
-        List<AnalyzeValue> analyzeValues = new List<AnalyzeValue>();
-        foreach(var data in foundTicker)
+        var tickers = await _dbContext.Watchlist.Select(x => x.Ticker).ToListAsync(cancellationToken);
+        var analyzeValues = new List<AnalyzeValueV2>();
+        foreach (var ticker in tickers)
         {
-            var historyResult = await service.GetStockHistoryAsync(data, cancellationToken);
-            if(historyResult.ErrorType == StockApiError.None)
+            var historyResult = await service.GetStockHistoryAsync(ticker, cancellationToken);
+            if (historyResult.ErrorType != StockApiError.None || historyResult.History.Count < 2)
             {
-                if(historyResult.History.Count < 2)
-                {
-                    return [];
-                }
-                var latestDay = historyResult.History[0];
-                var previousDay = historyResult.History[1];
-                var changePercent = (latestDay.Close - previousDay.Close) / previousDay.Close * 100;
-                StockResult stockResult = new StockResult()
-                {
-                    Ticker = data,
-                    Price = latestDay.Close,
-                    Open = latestDay.Open,
-                    High = latestDay.High,
-                    Low = latestDay.Low,
-                    PreviousClose = previousDay.Close,
-                    ChangePercent = changePercent,
-                    Volume = latestDay.Volume,
-                    CreatedAt = today
-                };
-                
-                var dataFeed = analyze.StockAnalyse(stockResult, historyResult.History);
-                if(dataFeed != null)
-                {
-                    analyzeValues.Add(dataFeed);
-                }
+                continue;
+            }
+
+            var stock = service.StockResult(historyResult.History, ticker);
+            var analysis = analyze.Analyze(historyResult.History, stock);
+            if (analysis.ErrorType == StockAnalyzeError.None)
+            {
+                analyzeValues.Add(analysis);
             }
         }
         return analyzeValues;

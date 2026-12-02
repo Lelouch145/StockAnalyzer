@@ -15,30 +15,31 @@ public class UpdateReport : IUpdateReport
     {
         _dbContext = dbContext;
     }
-    public  async Task<UpdateReportEntity?> GenerateReportAsync(WatchListService watchList, StockService service, Analyze analyze, CancellationToken cancellationToken)
+    public  async Task<UpdateReportEntity?> GenerateReportAsync(WatchListService watchList, StockService service, StockAnalyseV2 analyze, CancellationToken cancellationToken)
     {
         var analyzeValues = await watchList.AnalyzeWatchList(service, analyze, cancellationToken);
 
-        if(analyzeValues == null)
+        if (analyzeValues.Count == 0)
         {
             return null;
         }
-        if(analyzeValues.Count == 0)
-        {
-            return null;
-        }
-        var totalAnalysis = analyzeValues.Count();
+        var totalAnalysis = analyzeValues.Count;
         var totalBullish = analyzeValues.Count(x => x.Signal == "Bullish");
         var totalNeutral = analyzeValues.Count(x => x.Signal == "Neutral");
         var totalBearish = analyzeValues.Count(x => x.Signal == "Bearish");
-        var totalHighRisk = analyzeValues.Count(x => x.RiskLevel == "High");
+        var highRisk = analyzeValues.Where(x => x.RiskScore == -2)
+            .OrderBy(x => x.Ticker, StringComparer.Ordinal)
+            .Select(x => $"{x.Ticker} ({x.Signal})")
+            .ToList();
+        var highRiskList = highRisk.Count == 0 ? "none" : string.Join(", ", highRisk);
         var highestTotalScore = analyzeValues.MaxBy(x => x.TotalScore)!
             .Ticker;
         var lowestTotalScore = analyzeValues.MinBy(x => x.TotalScore)!
             .Ticker;
         var summary = $"Generated report for {totalAnalysis} stocks:" + Environment.NewLine +
         $"Bullish {totalBullish}, Neutral {totalNeutral}" + Environment.NewLine +
-        $"Bearish {totalBearish}, High risk {totalHighRisk}" + Environment.NewLine +
+        $"Bearish {totalBearish}" + Environment.NewLine +
+        $"High risk: {highRiskList}" + Environment.NewLine +
         $"Best performing: {highestTotalScore}, Worst performing {lowestTotalScore}";
         var json = JsonSerializer.Serialize(analyzeValues);
         
@@ -51,7 +52,7 @@ public class UpdateReport : IUpdateReport
 
         };
         _dbContext.UpdateReport.Add(entity);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
         return entity;
 
     }

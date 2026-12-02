@@ -19,7 +19,7 @@ public class WeeklyReportServiceTests
         };
         
         updateReportMock.Setup(x => x.GenerateReportAsync(It.IsAny<WatchListService>(), It.IsAny<StockService>()
-        , It.IsAny<Analyze>(), It.IsAny<CancellationToken>())).ReturnsAsync(fakeReport);
+        , It.IsAny<StockAnalyseV2>(), It.IsAny<CancellationToken>())).ReturnsAsync(fakeReport);
 
         emailServiceMock.Setup(x => x.SendReportAsync(fakeReport)).Returns(Task.CompletedTask);
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
@@ -27,7 +27,7 @@ public class WeeklyReportServiceTests
         var httpClient = new HttpClient();
         var watchList = new WatchListService(dbContext);
         var stockService = new StockService(httpClient,config,dbContext);
-        var analyze = new Analyze();
+        var analyze = new StockAnalyseV2();
 
         var service = new WeeklyReportService(watchList, stockService, analyze, updateReportMock.Object, emailServiceMock.Object);
         await service.RunAsync(CancellationToken.None);
@@ -43,14 +43,14 @@ public class WeeklyReportServiceTests
         var emailServiceMock = new Mock<IEmailService>();
 
         updateReportMock.Setup(x => x.GenerateReportAsync(It.IsAny<WatchListService>(), It.IsAny<StockService>()
-        , It.IsAny<Analyze>(), It.IsAny<CancellationToken>())).ReturnsAsync((UpdateReportEntity?)null);
+        , It.IsAny<StockAnalyseV2>(), It.IsAny<CancellationToken>())).ReturnsAsync((UpdateReportEntity?)null);
 
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
         var config = new ConfigurationBuilder().Build();
         var httpClient = new HttpClient();
         var watchList = new WatchListService(dbContext);
         var stockService = new StockService(httpClient,config,dbContext);
-        var analyze = new Analyze();
+        var analyze = new StockAnalyseV2();
 
         var service = new WeeklyReportService(watchList, stockService, analyze, updateReportMock.Object, emailServiceMock.Object);
         await service.RunAsync(CancellationToken.None);
