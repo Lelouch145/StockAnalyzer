@@ -1,16 +1,10 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.VisualBasic;
-using SQLitePCL;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
 using StockAnalyzer.Api.Models.AlphaVantage;
 using StockAnalyzer.Api.Models.Response;
-
 
 namespace StockAnalyzer.Api.Services;
 
@@ -27,25 +21,6 @@ public class StockNewsService
         _dbContext = dbContext;
     }
 
-
-    private DateTime? parsedTime(string timePublished)
-    {
-        if(DateTime.TryParseExact(timePublished, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal
-            |DateTimeStyles.AdjustToUniversal, out DateTime publishedAtUtc))
-        {
-            return publishedAtUtc;
-        }
-        return null;
-    }
-    private decimal? parsedDecimal(string value)
-    {
-        if(decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal score))
-        {
-            return score;
-        }
-        return null;
-        
-    }
     public async Task<StockNewsResult> GetNewsAsync(string ticker, DateOnly? fromDate, DateOnly? toDate, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ticker))
@@ -59,7 +34,49 @@ public class StockNewsService
 
         ticker = ticker.Trim().ToUpperInvariant();
 
-        if(fromDate == null)
+        var validationError = ValidateDateRange(fromDate, toDate);
+        if (validationError != null)
+        {
+            return validationError;
+        }
+
+        var requestedFrom = fromDate!.Value;
+        var requestedTo = toDate!.Value;
+        var fetchedAtUtc = DateTime.UtcNow;
+        var missingDays = await GetMissingCacheDaysAsync(ticker, requestedFrom, requestedTo, fetchedAtUtc.AddHours(-6), cancellationToken);
+
+        if (missingDays.Count == 0)
+        {
+            return await GetCachedNewsAsync(ticker, requestedFrom, requestedTo, cancellationToken);
+        }
+
+        var apiFromDate = missingDays.Min();
+        var apiToDate = missingDays.Max();
+        var apiKey = _config["AlphaVantage:ApiKey"];
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new StockNewsResult
+            {
+                ErrorType = StockApiError.ConfigurationError,
+                Message = "Api key is missing!!"
+            };
+        }
+
+        var requestUrl = BuildNewsRequestUrl(ticker, apiKey, apiFromDate, apiToDate);
+        using var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
+        var apiResult = await ReadNewsResponseAsync(response, ticker, cancellationToken);
+        if (apiResult.ErrorType != StockApiError.None)
+        {
+            return apiResult;
+        }
+
+        await SaveMissingNewsAsync(ticker, apiResult.News, missingDays, fetchedAtUtc, cancellationToken);
+        return await ReadNewsAfterCacheUpdateAsync(ticker, requestedFrom, requestedTo, cancellationToken);
+    }
+
+    private static StockNewsResult? ValidateDateRange(DateOnly? fromDate, DateOnly? toDate)
+    {
+        if (fromDate == null)
         {
             return new StockNewsResult
             {
@@ -67,7 +84,8 @@ public class StockNewsService
                 Message = "From date is wrong"
             };
         }
-        else if(toDate == null)
+
+        if (toDate == null)
         {
             return new StockNewsResult
             {
@@ -78,7 +96,7 @@ public class StockNewsService
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var tomorrow = today.AddDays(1);
-        if(toDate == tomorrow ||toDate > tomorrow)
+        if (toDate >= tomorrow)
         {
             return new StockNewsResult
             {
@@ -86,7 +104,8 @@ public class StockNewsService
                 Message = "To date cant be tomorrow or a future date"
             };
         }
-        if(fromDate == tomorrow || fromDate > tomorrow)
+
+        if (fromDate >= tomorrow)
         {
             return new StockNewsResult
             {
@@ -94,7 +113,8 @@ public class StockNewsService
                 Message = "From date cant be tomorrow or a future date"
             };
         }
-        if(fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
+
+        if (fromDate.Value > toDate.Value)
         {
             return new StockNewsResult
             {
@@ -103,110 +123,82 @@ public class StockNewsService
             };
         }
 
-        var fetchedAtUtc = DateTime.UtcNow;
-        var cacheCutOffUtc = fetchedAtUtc.AddHours(-6);
+        return null;
+    }
 
+    private async Task<List<DateOnly>> GetMissingCacheDaysAsync(
+        string ticker, DateOnly fromDate, DateOnly toDate, DateTime cacheCutoffUtc, CancellationToken cancellationToken)
+    {
+        var cachedDates = await _dbContext.StockNewsCacheDays
+            .Where(day => day.Ticker == ticker
+                && day.Date >= fromDate
+                && day.Date <= toDate
+                && day.LastFetchedAtUtc >= cacheCutoffUtc)
+            .Select(day => day.Date)
+            .ToListAsync(cancellationToken);
 
-        var apiFromDate = fromDate;
-        var apiToDate = toDate;
-        List<DateOnly>? missingDays = null;
-        if(fromDate.HasValue && toDate.HasValue)
+        var dates = new List<DateOnly>();
+        for (var date = fromDate; date <= toDate; date = date.AddDays(1))
         {
-            var cacheData =  await _dbContext.StockNewsCacheDays.Where(t => t.Ticker == ticker 
-            && t.Date >= fromDate.Value && t.Date <= toDate.Value
-            && t.LastFetchedAtUtc >= cacheCutOffUtc).Select(t => t.Date).ToListAsync(cancellationToken);
-            List<DateOnly> dates = new List<DateOnly>();
-
-            var from_Date = fromDate.Value;
-            while(from_Date <= toDate.Value)
-            {
-                dates.Add(from_Date);
-                from_Date = from_Date.AddDays(1);
-            }
-            var daysMissing = dates.Where(date => !cacheData.Contains(date)).ToList();
-
-            missingDays = daysMissing;
-            if(missingDays.Count == 0)
-            {
-                var fromDateTime = fromDate.Value.ToDateTime(TimeOnly.MinValue);
-                var toDateTimeExclusive = toDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue);
-                var cacheNews = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker && 
-                t.TimePublishedUtc >= fromDateTime 
-                && t.TimePublishedUtc < toDateTimeExclusive).Select(cache => new StockNews
-                {
-                    Ticker = ticker,
-                    Title = cache.Title,
-                    Summary = cache.Summary,
-                    Source = cache.Source,
-                    Url = cache.Url,
-                    PublishedAtUtc = cache.TimePublishedUtc,
-                    RelevanceScore = cache.RelevanceScore,
-                    SentimentScore = cache.TickerSentimentScore,
-                    SentimentLabel = cache.TickerSentimentLabel
-                }).ToListAsync(cancellationToken);
-                if(cacheNews.Count == 0)
-                {
-                    return new StockNewsResult
-                    {
-                        ErrorType = StockApiError.NoData,
-                        Message = "Database no data"
-                    };
-                }
-                else
-                {
-                    return new StockNewsResult
-                    {
-                        News = cacheNews
-                    };
-                }
-
-            }
-            apiFromDate = missingDays.Min();
-            apiToDate = missingDays.Max();
-
-
+            dates.Add(date);
         }
 
+        return dates.Where(date => !cachedDates.Contains(date)).ToList();
+    }
 
+    private async Task<StockNewsResult> GetCachedNewsAsync(
+        string ticker, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    {
+        var fromDateTime = fromDate.ToDateTime(TimeOnly.MinValue);
+        var toDateTimeExclusive = toDate.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var cachedNews = await _dbContext.StockNewsCaches
+            .Where(cache => cache.Ticker == ticker
+                && cache.TimePublishedUtc >= fromDateTime
+                && cache.TimePublishedUtc < toDateTimeExclusive)
+            .Select(cache => new StockNews
+            {
+                Ticker = ticker,
+                Title = cache.Title,
+                Summary = cache.Summary,
+                Source = cache.Source,
+                Url = cache.Url,
+                PublishedAtUtc = cache.TimePublishedUtc,
+                RelevanceScore = cache.RelevanceScore,
+                SentimentScore = cache.TickerSentimentScore,
+                SentimentLabel = cache.TickerSentimentLabel
+            })
+            .ToListAsync(cancellationToken);
 
-
-        string? apiKey = _config["AlphaVantage:ApiKey"];
-
-        if (string.IsNullOrWhiteSpace(apiKey))
+        if (cachedNews.Count == 0)
         {
             return new StockNewsResult
             {
-                ErrorType = StockApiError.ConfigurationError,
-                Message = "Api key is missing!!"
+                ErrorType = StockApiError.NoData,
+                Message = "Database no data"
             };
         }
 
-        string baseAddress = $"https://www.alphavantage.co/query?";
+        return new StockNewsResult { News = cachedNews };
+    }
 
-        List<string> queryParts = new List<string>()
+    private static string BuildNewsRequestUrl(string ticker, string apiKey, DateOnly fromDate, DateOnly toDate)
+    {
+        const string baseAddress = "https://www.alphavantage.co/query?";
+        var queryParts = new List<string>
         {
             "function=NEWS_SENTIMENT",
             "tickers=" + Uri.EscapeDataString(ticker),
-            "apikey=" + Uri.EscapeDataString(apiKey)
-
+            "apikey=" + Uri.EscapeDataString(apiKey),
+            "time_from=" + Uri.EscapeDataString(fromDate.ToString("yyyyMMdd") + "T0000"),
+            "time_to=" + Uri.EscapeDataString(toDate.ToString("yyyyMMdd") + "T2359")
         };
 
-        if (apiFromDate.HasValue)
-        {
-            string timeFrom = apiFromDate.Value.ToString("yyyyMMdd") + "T0000";
-            queryParts.Add("time_from=" + Uri.EscapeDataString(timeFrom));
-        }
-        if (apiToDate.HasValue)
-        {
-            string dateTo = apiToDate.Value.ToString("yyyyMMdd") + "T2359";
-            queryParts.Add("time_to=" + Uri.EscapeDataString(dateTo));
-        }
-        string queryStrings = string.Join("&", queryParts);
+        return baseAddress + string.Join("&", queryParts);
+    }
 
-        string completeUrl = baseAddress + queryStrings;
-
-        using var response = await _httpClient.GetAsync(completeUrl, cancellationToken);
-
+    private static async Task<StockNewsResult> ReadNewsResponseAsync(
+        HttpResponseMessage response, string ticker, CancellationToken cancellationToken)
+    {
         if (!response.IsSuccessStatusCode)
         {
             return new StockNewsResult
@@ -216,11 +208,10 @@ public class StockNewsService
             };
         }
 
-        var readResponse = await response.Content.ReadAsStringAsync(cancellationToken);
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        var apiResponse = JsonSerializer.Deserialize<AlphaVantageNewsResponse>(responseBody);
 
-        var apiResponse = JsonSerializer.Deserialize<AlphaVantageNewsResponse>(readResponse);
-
-        if(apiResponse == null)
+        if (apiResponse == null)
         {
             return new StockNewsResult
             {
@@ -228,7 +219,8 @@ public class StockNewsService
                 Message = "The response from api is empty"
             };
         }
-        else if (!string.IsNullOrWhiteSpace(apiResponse.Information))
+
+        if (!string.IsNullOrWhiteSpace(apiResponse.Information))
         {
             return new StockNewsResult
             {
@@ -236,7 +228,8 @@ public class StockNewsService
                 Message = apiResponse.Information
             };
         }
-        else if(apiResponse.Feed == null)
+
+        if (apiResponse.Feed == null)
         {
             return new StockNewsResult
             {
@@ -245,7 +238,7 @@ public class StockNewsService
             };
         }
 
-        else if (!string.IsNullOrWhiteSpace(apiResponse.Note))
+        if (!string.IsNullOrWhiteSpace(apiResponse.Note))
         {
             return new StockNewsResult
             {
@@ -253,7 +246,8 @@ public class StockNewsService
                 Message = apiResponse.Note
             };
         }
-        else if (!string.IsNullOrWhiteSpace(apiResponse.ErrorMessage))
+
+        if (!string.IsNullOrWhiteSpace(apiResponse.ErrorMessage))
         {
             return new StockNewsResult
             {
@@ -262,140 +256,151 @@ public class StockNewsService
             };
         }
 
-        List<StockNews> stockNews = new List<StockNews>();
-
-        foreach(var data in apiResponse.Feed)
-        {
-            var sentiment = data.TickerSentiment.FirstOrDefault(t => t.Ticker == ticker);
-
-            if(sentiment == null)
-            {
-                continue;
-            }
-            var parsedScore = parsedDecimal(sentiment.SentimentScore);
-            if(parsedScore == null)
-            {
-                continue;
-            }
-            var relevanceScore = parsedDecimal(sentiment.RelevanceScore);
-            if(relevanceScore == null)
-            {
-                continue;
-            }
-            var publishedTime = parsedTime(data.TimePublished);
-            
-            if(publishedTime == null)
-            {
-                continue;
-            }
-            
-            StockNews news = new StockNews
-            {
-                Ticker = ticker,
-                Title = data.Title,
-                Summary = data.Summary,
-                Source = data.Source,
-                PublishedAtUtc = publishedTime.Value,
-                SentimentScore = parsedScore.Value,
-                RelevanceScore = relevanceScore.Value,
-                Url = data.Url,
-                SentimentLabel = sentiment.SentimentLabel
-                
-                
-            };
-            stockNews.Add(news);
-        }
-        if(missingDays != null)
-        {
-            var existingUrls = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker).Select(t => t.Url)
-            .ToListAsync(cancellationToken);
-            var newsToSave = stockNews.Where(t => t.PublishedAtUtc.HasValue && 
-            missingDays.Contains(DateOnly.FromDateTime(t.PublishedAtUtc.Value)) && !existingUrls.Contains(t.Url)).ToList();
-
-            var existingCacheDays = await _dbContext.StockNewsCacheDays.Where(t => t.Ticker == ticker).ToListAsync(cancellationToken);
-
-            foreach(var data in newsToSave)
-            {
-                StockNewsCache newsCache = new StockNewsCache
-                {
-                    Ticker = ticker,
-                    Title = data.Title,
-                    Summary = data.Summary,
-                    Source = data.Source,
-                    Url = data.Url,
-                    TimePublishedUtc = data.PublishedAtUtc ?? throw new InvalidOperationException("PublishedAtUtc saknas"),
-                    RelevanceScore = data.RelevanceScore,
-                    TickerSentimentScore = data.SentimentScore,
-                    TickerSentimentLabel = data.SentimentLabel
-                };
-                _dbContext.StockNewsCaches.Add(newsCache);
-
-            }
-
-            foreach(var update in missingDays)
-            {
-                var existingCacheDate = existingCacheDays.FirstOrDefault(t => t.Date == update);
-
-                if(existingCacheDate != null)
-                {
-                    existingCacheDate.LastFetchedAtUtc = fetchedAtUtc;
-                }
-                else
-                {
-                    StockNewsCacheDay cacheDay = new StockNewsCacheDay
-                    {
-                        Ticker = ticker,
-                        Date = update,
-                        LastFetchedAtUtc = fetchedAtUtc
-                    };
-                    _dbContext.StockNewsCacheDays.Add(cacheDay);
-                }
-            }
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
-        
-            var getStockNewsCaches = await _dbContext.StockNewsCaches.Where(t => t.Ticker == ticker && 
-            t.TimePublishedUtc >= fromDate.Value.ToDateTime(TimeOnly.MinValue) 
-            && t.TimePublishedUtc < toDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue)).ToListAsync(cancellationToken);
-
-            var combinedNews = getStockNewsCaches.Select(t => new StockNews
-            {
-                Ticker = ticker,
-                Title = t.Title,
-                Summary = t.Summary,
-                Source = t.Source,
-                Url = t.Url,
-                PublishedAtUtc = t.TimePublishedUtc,
-                RelevanceScore = t.RelevanceScore,
-                SentimentScore = t.TickerSentimentScore,
-                SentimentLabel = t.TickerSentimentLabel
-            }).ToList();
-            return new StockNewsResult
-            {
-                News = combinedNews
-            };
-
-        }
-
-
-
-        if(stockNews.Count == 0)
-        {
-            return new StockNewsResult
-            {
-                ErrorType = StockApiError.NoData,
-                Message = "No data has been added"
-            };
-        }
-        return new StockNewsResult
-        {
-            News = stockNews
-        };
-
-
-
-
+        return new StockNewsResult { News = MapNews(apiResponse.Feed, ticker) };
     }
 
+    private static List<StockNews> MapNews(List<AlphaVantageNewsArticle> feed, string ticker)
+    {
+        var news = new List<StockNews>();
+        foreach (var article in feed)
+        {
+            var sentiment = article.TickerSentiment.FirstOrDefault(entry => entry.Ticker == ticker);
+            if (sentiment == null)
+            {
+                continue;
+            }
 
+            var sentimentScore = ParseDecimal(sentiment.SentimentScore);
+            if (sentimentScore == null)
+            {
+                continue;
+            }
+
+            var relevanceScore = ParseDecimal(sentiment.RelevanceScore);
+            if (relevanceScore == null)
+            {
+                continue;
+            }
+
+            var publishedAtUtc = ParseTime(article.TimePublished);
+            if (publishedAtUtc == null)
+            {
+                continue;
+            }
+
+            news.Add(new StockNews
+            {
+                Ticker = ticker,
+                Title = article.Title,
+                Summary = article.Summary,
+                Source = article.Source,
+                PublishedAtUtc = publishedAtUtc.Value,
+                SentimentScore = sentimentScore.Value,
+                RelevanceScore = relevanceScore.Value,
+                Url = article.Url,
+                SentimentLabel = sentiment.SentimentLabel
+            });
+        }
+
+        return news;
+    }
+
+    private async Task SaveMissingNewsAsync(
+        string ticker, List<StockNews> news, List<DateOnly> missingDays, DateTime fetchedAtUtc, CancellationToken cancellationToken)
+    {
+        var existingUrls = await _dbContext.StockNewsCaches
+            .Where(cache => cache.Ticker == ticker)
+            .Select(cache => cache.Url)
+            .ToListAsync(cancellationToken);
+
+        var newsToSave = news.Where(article => article.PublishedAtUtc.HasValue
+            && missingDays.Contains(DateOnly.FromDateTime(article.PublishedAtUtc.Value))
+            && !existingUrls.Contains(article.Url)).ToList();
+
+        var existingCacheDays = await _dbContext.StockNewsCacheDays
+            .Where(day => day.Ticker == ticker)
+            .ToListAsync(cancellationToken);
+
+        foreach (var article in newsToSave)
+        {
+            _dbContext.StockNewsCaches.Add(new StockNewsCache
+            {
+                Ticker = ticker,
+                Title = article.Title,
+                Summary = article.Summary,
+                Source = article.Source,
+                Url = article.Url,
+                TimePublishedUtc = article.PublishedAtUtc ?? throw new InvalidOperationException("PublishedAtUtc saknas"),
+                RelevanceScore = article.RelevanceScore,
+                TickerSentimentScore = article.SentimentScore,
+                TickerSentimentLabel = article.SentimentLabel
+            });
+        }
+
+        foreach (var missingDay in missingDays)
+        {
+            var existingCacheDay = existingCacheDays.FirstOrDefault(day => day.Date == missingDay);
+            if (existingCacheDay != null)
+            {
+                existingCacheDay.LastFetchedAtUtc = fetchedAtUtc;
+            }
+            else
+            {
+                _dbContext.StockNewsCacheDays.Add(new StockNewsCacheDay
+                {
+                    Ticker = ticker,
+                    Date = missingDay,
+                    LastFetchedAtUtc = fetchedAtUtc
+                });
+            }
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<StockNewsResult> ReadNewsAfterCacheUpdateAsync(
+        string ticker, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken)
+    {
+        var cachedNews = await _dbContext.StockNewsCaches
+            .Where(cache => cache.Ticker == ticker
+                && cache.TimePublishedUtc >= fromDate.ToDateTime(TimeOnly.MinValue)
+                && cache.TimePublishedUtc < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue))
+            .ToListAsync(cancellationToken);
+
+        var combinedNews = cachedNews.Select(cache => new StockNews
+        {
+            Ticker = ticker,
+            Title = cache.Title,
+            Summary = cache.Summary,
+            Source = cache.Source,
+            Url = cache.Url,
+            PublishedAtUtc = cache.TimePublishedUtc,
+            RelevanceScore = cache.RelevanceScore,
+            SentimentScore = cache.TickerSentimentScore,
+            SentimentLabel = cache.TickerSentimentLabel
+        }).ToList();
+
+        return new StockNewsResult { News = combinedNews };
+    }
+
+    private static DateTime? ParseTime(string timePublished)
+    {
+        if (DateTime.TryParseExact(timePublished, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var publishedAtUtc))
+        {
+            return publishedAtUtc;
+        }
+
+        return null;
+    }
+
+    private static decimal? ParseDecimal(string value)
+    {
+        if (decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var score))
+        {
+            return score;
+        }
+
+        return null;
+    }
 }
