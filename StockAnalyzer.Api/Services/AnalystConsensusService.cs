@@ -39,7 +39,8 @@ public class AnalystConsensusService
         }
         return null;
     }
-    public async Task<AnalystConsensusResponse> GetAnalystConsensusAsync (string ticker, CancellationToken cancellationToken)
+    public async Task<AnalystConsensusResponse> GetAnalystConsensusAsync(
+        string ticker, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ticker))
         {
@@ -49,34 +50,19 @@ public class AnalystConsensusService
                 Message = "Ticker cant be empty"
             };
         }
+
         ticker = ticker.Trim().ToUpperInvariant();
         var fetchedAtUtc = DateTime.UtcNow;
         var cacheCutoffUtc = DateTime.UtcNow.AddHours(-6);
-        var cacheData =  await _dbContext.AnalystConsensusCaches.FirstOrDefaultAsync(t => t.Ticker == ticker, cancellationToken);
+        var cacheData = await _dbContext.AnalystConsensusCaches
+            .FirstOrDefaultAsync(entry => entry.Ticker == ticker, cancellationToken);
 
-        if(cacheData != null)
+        if (cacheData != null && cacheData.LastFetchedAtUtc >= cacheCutoffUtc)
         {
-            if(cacheData.LastFetchedAtUtc >= cacheCutoffUtc)
-            {
-                AnalystConsensusResponse cachemapping = new AnalystConsensusResponse
-                {
-                    Ticker = ticker,
-                    TargetPrice = cacheData.TargetPrice,
-                    StrongBuy = cacheData.StrongBuy,
-                    Buy = cacheData.Buy,
-                    Hold = cacheData.Hold,
-                    Sell = cacheData.Sell,
-                    StrongSell = cacheData.StrongSell,
-                    TotalAnalysts = cacheData.TotalAnalysts
-                };
-                return cachemapping;
-            }
+            return MapCachedConsensus(ticker, cacheData);
         }
 
-
-
         var apiKey = _config["AlphaVantage:ApiKey"];
-
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             return new AnalystConsensusResponse
@@ -86,21 +72,45 @@ public class AnalystConsensusService
             };
         }
 
-        string baseAddress = "https://www.alphavantage.co/query";
+        var requestUrl = BuildConsensusRequestUrl(ticker, apiKey);
+        using var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
+        var consensus = await ReadConsensusResponseAsync(response, ticker, cancellationToken);
 
-        List<string> queryParts = new List<string>()
+        if (consensus.ErrorType != StockApiError.None)
         {
-            "?function=OVERVIEW",
-            "symbol=" + Uri.EscapeDataString(ticker),
-            "apikey=" + Uri.EscapeDataString(apiKey)
+            return consensus;
+        }
+
+        await SaveConsensusAsync(cacheData, consensus, fetchedAtUtc, cancellationToken);
+        return consensus;
+    }
+
+    private static AnalystConsensusResponse MapCachedConsensus(
+        string ticker, AnalystConsensusCache cacheData)
+    {
+        return new AnalystConsensusResponse
+        {
+            Ticker = ticker,
+            TargetPrice = cacheData.TargetPrice,
+            StrongBuy = cacheData.StrongBuy,
+            Buy = cacheData.Buy,
+            Hold = cacheData.Hold,
+            Sell = cacheData.Sell,
+            StrongSell = cacheData.StrongSell,
+            TotalAnalysts = cacheData.TotalAnalysts
         };
+    }
 
-        string queryString = string.Join("&", queryParts);
+    private static string BuildConsensusRequestUrl(string ticker, string apiKey)
+    {
+        return "https://www.alphavantage.co/query?function=OVERVIEW"
+            + "&symbol=" + Uri.EscapeDataString(ticker)
+            + "&apikey=" + Uri.EscapeDataString(apiKey);
+    }
 
-        string completeUrl = baseAddress + queryString;
-
-        using var response = await _httpClient.GetAsync(completeUrl, cancellationToken);
-
+    private async Task<AnalystConsensusResponse> ReadConsensusResponseAsync(
+        HttpResponseMessage response, string ticker, CancellationToken cancellationToken)
+    {
         if (!response.IsSuccessStatusCode)
         {
             return new AnalystConsensusResponse
@@ -110,9 +120,8 @@ public class AnalystConsensusService
             };
         }
 
-        var readResponse = await response.Content.ReadAsStringAsync(cancellationToken);
-
-        if (string.IsNullOrWhiteSpace(readResponse))
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(responseBody))
         {
             return new AnalystConsensusResponse
             {
@@ -121,9 +130,8 @@ public class AnalystConsensusService
             };
         }
 
-        var apiResponse = JsonSerializer.Deserialize<AlphaVantageAnalystConsensus>(readResponse);
-
-        if(apiResponse == null)
+        var apiResponse = JsonSerializer.Deserialize<AlphaVantageAnalystConsensus>(responseBody);
+        if (apiResponse == null)
         {
             return new AnalystConsensusResponse
             {
@@ -131,15 +139,17 @@ public class AnalystConsensusService
                 Message = "response from alphavantage is empty"
             };
         }
+
         if (!string.IsNullOrWhiteSpace(apiResponse.Information))
         {
-           return new AnalystConsensusResponse
-           {
+            return new AnalystConsensusResponse
+            {
                 ErrorType = StockApiError.RateLimit,
-                Message = apiResponse.Information  
-           };
+                Message = apiResponse.Information
+            };
         }
-        else if (!string.IsNullOrWhiteSpace(apiResponse.Note))
+
+        if (!string.IsNullOrWhiteSpace(apiResponse.Note))
         {
             return new AnalystConsensusResponse
             {
@@ -147,7 +157,8 @@ public class AnalystConsensusService
                 Message = apiResponse.Note
             };
         }
-        else if (!string.IsNullOrWhiteSpace(apiResponse.ErrorMessage))
+
+        if (!string.IsNullOrWhiteSpace(apiResponse.ErrorMessage))
         {
             return new AnalystConsensusResponse
             {
@@ -155,7 +166,8 @@ public class AnalystConsensusService
                 Message = apiResponse.ErrorMessage
             };
         }
-        if(string.IsNullOrWhiteSpace(apiResponse.Symbol))
+
+        if (string.IsNullOrWhiteSpace(apiResponse.Symbol))
         {
             return new AnalystConsensusResponse
             {
@@ -164,17 +176,19 @@ public class AnalystConsensusService
             };
         }
 
-        int? strongBuy = GetInt(apiResponse.AnalystRatingStrongBuy);
-        int? buy = GetInt(apiResponse.AnalystRatingBuy);
-        int? hold = GetInt(apiResponse.AnalystRatingHold);
-        int? sell = GetInt(apiResponse.AnalystRatingSell);
-        int? strongSell = GetInt(apiResponse.AnalystRatingStrongSell);
+        return MapApiConsensus(ticker, apiResponse);
+    }
 
+    private AnalystConsensusResponse MapApiConsensus(
+        string ticker, AlphaVantageAnalystConsensus apiResponse)
+    {
+        var strongBuy = GetInt(apiResponse.AnalystRatingStrongBuy);
+        var buy = GetInt(apiResponse.AnalystRatingBuy);
+        var hold = GetInt(apiResponse.AnalystRatingHold);
+        var sell = GetInt(apiResponse.AnalystRatingSell);
+        var strongSell = GetInt(apiResponse.AnalystRatingStrongSell);
 
-
-        int totalAnalyst =  (strongBuy ?? 0) + (buy ?? 0) + (hold ?? 0) + (sell ?? 0) + (strongSell ?? 0);
-
-        AnalystConsensusResponse analyst = new AnalystConsensusResponse()
+        return new AnalystConsensusResponse
         {
             Ticker = ticker,
             TargetPrice = GetDecimal(apiResponse.AnalystTargetPrice),
@@ -183,41 +197,33 @@ public class AnalystConsensusService
             Hold = hold,
             Sell = sell,
             StrongSell = strongSell,
-            TotalAnalysts = totalAnalyst
+            TotalAnalysts = (strongBuy ?? 0) + (buy ?? 0) + (hold ?? 0)
+                + (sell ?? 0) + (strongSell ?? 0)
         };
-        if(cacheData == null)
-        {
-            AnalystConsensusCache newCacheData = new AnalystConsensusCache
-            {
-                Ticker = ticker,
-                TargetPrice = analyst.TargetPrice,
-                StrongBuy = analyst.StrongBuy,
-                Buy = analyst.Buy,
-                Hold = analyst.Hold,
-                Sell = analyst.Sell,
-                StrongSell = analyst.StrongSell,
-                TotalAnalysts = analyst.TotalAnalysts,
-                LastFetchedAtUtc = fetchedAtUtc
+    }
 
-            };
-            _dbContext.AnalystConsensusCaches.Add(newCacheData);
-        }
-        else
-        {
-            cacheData.Ticker = ticker;
-            cacheData.TargetPrice = analyst.TargetPrice;
-            cacheData.StrongBuy = analyst.StrongBuy;
-            cacheData.Buy = analyst.Buy;
-            cacheData.Hold = analyst.Hold;
-            cacheData.Sell = analyst.Sell;
-            cacheData.StrongSell = analyst.StrongSell;
-            cacheData.TotalAnalysts = analyst.TotalAnalysts;
-            cacheData.LastFetchedAtUtc = fetchedAtUtc;
+    private async Task SaveConsensusAsync(
+        AnalystConsensusCache? cacheData,
+        AnalystConsensusResponse consensus,
+        DateTime fetchedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var entry = cacheData ?? new AnalystConsensusCache();
+        entry.Ticker = consensus.Ticker;
+        entry.TargetPrice = consensus.TargetPrice;
+        entry.StrongBuy = consensus.StrongBuy;
+        entry.Buy = consensus.Buy;
+        entry.Hold = consensus.Hold;
+        entry.Sell = consensus.Sell;
+        entry.StrongSell = consensus.StrongSell;
+        entry.TotalAnalysts = consensus.TotalAnalysts;
+        entry.LastFetchedAtUtc = fetchedAtUtc;
 
+        if (cacheData == null)
+        {
+            _dbContext.AnalystConsensusCaches.Add(entry);
         }
+
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return analyst;
-
     }
 }
