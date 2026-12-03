@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
 using StockAnalyzer.Api.Models;
+using StockAnalyzer.Api.Models.Response;
 using StockAnalyzer.Api.Services;
 
 namespace StockAnalyzer.Tests;
@@ -139,17 +140,89 @@ public class DatabasTest
         var (dbContext, connection) = TestDbHelper.CreateDbContext();
         StockService stockService = new StockService(httpClient, config, dbContext);
 
-        var test = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
-        Assert.Equal(2, dbContext.StockHistories.Count());
-        var rows = dbContext.StockHistories
-            .Where(x => x.Ticker == "TEST")
-            .ToList();
-        foreach(var row in rows)
+        await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
+        Assert.Equal(2, await dbContext.StockHistories.CountAsync());
+
+        var metadata = await dbContext.CacheMetadata.SingleAsync(row => row.Ticker == "TEST");
+        metadata.LastFetchedAtUtc = metadata.LastFetchedAtUtc.AddDays(-1);
+        await dbContext.SaveChangesAsync();
+
+        var refreshed = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
+
+        Assert.Equal(StockApiError.None, refreshed.ErrorType);
+        Assert.Equal(2, refreshed.History.Count);
+        Assert.Equal(2, await dbContext.StockHistories.CountAsync());
+    }
+
+    [Fact]
+    public async Task GetStockHistoryAsync_WhenApiReturnsExistingAndNewDates_SavesOnlyNewDate()
+    {
+        var existingDate = new DateOnly(2026, 6, 26);
+        var newDate = new DateOnly(2026, 6, 29);
+        var previousFetch = DateTime.UtcNow.AddDays(-1);
+        var (context, connection) = TestDbHelper.CreateDbContext();
+        await using var sqliteConnection = connection;
+        await using var dbContext = context;
+
+        dbContext.StockHistories.Add(new StockHistoryEntity
         {
-            row.FetchedAtUtc = DateTime.UtcNow.AddDays(-1);
-        }
-        dbContext.SaveChanges();
-        var test2 = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
-        Assert.Equal(2, dbContext.StockHistories.Count());
+            Ticker = "TEST",
+            Date = existingDate,
+            Close = 100m,
+            FetchedAtUtc = previousFetch
+        });
+        dbContext.CacheMetadata.Add(new StockCacheMetadata
+        {
+            Ticker = "TEST",
+            LastFetchedAtUtc = previousFetch
+        });
+        await dbContext.SaveChangesAsync();
+
+        var json = """
+            {
+                "Time Series (Daily)": {
+                    "2026-06-26": {
+                        "1. open": "100",
+                        "2. high": "106",
+                        "3. low": "98",
+                        "4. close": "105",
+                        "5. volume": "1000"
+                    },
+                    "2026-06-29": {
+                        "1. open": "110",
+                        "2. high": "116",
+                        "3. low": "108",
+                        "4. close": "115",
+                        "5. volume": "1200"
+                    }
+                }
+            }
+            """;
+
+        using var httpClient = HttpHelper.httpClientHelper(json);
+        var config = new ConfigurationBuilder().Build();
+        var stockService = new StockService(httpClient, config, dbContext);
+
+        var result = await stockService.GetStockHistoryAsync("TEST", CancellationToken.None);
+
+        Assert.Equal(StockApiError.None, result.ErrorType);
+
+        var savedRows = await dbContext.StockHistories
+            .AsNoTracking()
+            .Where(row => row.Ticker == "TEST")
+            .OrderBy(row => row.Date)
+            .ToListAsync();
+
+        Assert.Collection(savedRows,
+            row =>
+            {
+                Assert.Equal(existingDate, row.Date);
+                Assert.Equal(100m, row.Close);
+            },
+            row =>
+            {
+                Assert.Equal(newDate, row.Date);
+                Assert.Equal(115m, row.Close);
+            });
     }
 }

@@ -10,6 +10,15 @@ public class AppDbContext : DbContext
        
     }
 
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<StockHistoryEntity>()
+            .HasIndex(row => new { row.Ticker, row.Date })
+            .IsUnique();
+    }
+
     public DbSet<StockHistoryEntity> StockHistories {get;set;}
     public DbSet<WatchList> Watchlist {get;set;}
     public DbSet<UpdateReportEntity> UpdateReport{get;set;}

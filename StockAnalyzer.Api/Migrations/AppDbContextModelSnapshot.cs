@@ -12,10 +12,15 @@ namespace StockAnalyzer.Api.Migrations
     [DbContext(typeof(AppDbContext))]
     partial class AppDbContextModelSnapshot : ModelSnapshot
     {
+        // If you encounter a merge conflict in the line below, it means you need to
+        // discard one of the migration branches and recreate its migrations on top of
+        // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+        public override string LastMigrationId => "20261203140547_EnforceUniqueStockHistoryDate";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "8.0.28");
+            modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
 
             modelBuilder.Entity("StockAnalyzer.Api.Data.Entities.AnalystConsensusCache", b =>
                 {
@@ -83,6 +88,9 @@ namespace StockAnalyzer.Api.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Ticker", "Date")
+                        .IsUnique();
 
                     b.ToTable("StockHistories");
                 });

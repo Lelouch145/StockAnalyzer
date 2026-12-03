@@ -148,10 +148,12 @@ public class StockService
         DateTime fetchedAtUtc,
         CancellationToken cancellationToken)
     {
-        // Behåll den befintliga spårade läsningen före sparandet.
-        _ = await _dbContext.StockHistories
+        var savedDates = await _dbContext.StockHistories
             .Where(row => row.Ticker == ticker)
+            .Select(row => row.Date)
             .ToListAsync(cancellationToken);
+
+        HashSet<DateOnly> knownDates = savedDates.ToHashSet();
 
         var rows = new List<StockHistoryEntity>();
         foreach (var (date, day) in daily)
@@ -182,7 +184,9 @@ public class StockService
             metadata.LastFetchedAtUtc = fetchedAtUtc;
         }
 
-        _dbContext.StockHistories.AddRange(rows);
+        var rowsToInsert = rows.Where(row => knownDates.Add(row.Date)).ToList();
+        _dbContext.StockHistories.AddRange(rowsToInsert);
+        
         var history = rows.OrderByDescending(row => row.Date)
             .Select(MapHistoryDay)
             .ToList();
