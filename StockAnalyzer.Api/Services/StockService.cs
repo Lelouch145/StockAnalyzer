@@ -46,196 +46,169 @@ public class StockService
         DateOnly.TryParse(value, CultureInfo.InvariantCulture, out DateOnly result);
         return result;
     }
-    // Hämtar Stock historik från extärn api. Ticker är aktire förkortning
-    public async Task<StockHistoryResult> GetStockHistoryAsync(string ticker, CancellationToken cancellationToken)
+    public async Task<StockHistoryResult> GetStockHistoryAsync(
+        string ticker, CancellationToken cancellationToken)
     {
-        
         if (string.IsNullOrWhiteSpace(ticker))
         {
             return new StockHistoryResult
             {
                 ErrorType = StockApiError.InvalidTicker,
-                Message = "Ticker cannot be empty"  
+                Message = "Ticker cannot be empty"
             };
         }
-        // gör case normalisering
-        ticker = ticker.Trim().ToUpperInvariant();
-        // Sparar tiden
-        var fetchedAtUtc = DateTime.UtcNow;
-        // Hämtar tickern från CacheMetadata
-        var metaData = await _dbContext.CacheMetadata
-            .FirstOrDefaultAsync(x => x.Ticker == ticker, cancellationToken);
-        // Kontrollerar om meta data inte är null
-        if(metaData != null)
-        {
-            // om dagens datum stämmer med metaData datumet
-            if(fetchedAtUtc.Date == metaData.LastFetchedAtUtc.Date)
-            {
-                
-                Console.WriteLine("Using database cache");
-                // Hämtar Tickern med datumet nyast först och gör till en lista
-                var databasAktie = await _dbContext.StockHistories
-                    .Where(x => x.Ticker == ticker)
-                    .OrderByDescending(x => x.Date)
-                    .ToListAsync(cancellationToken);
-                
-                List<StockHistory> listForDatabas = new List<StockHistory>();
-                // loopar igenom listan som jag har skapat i databasAktie
-                foreach (var  databas in databasAktie)
-                {
-                    StockHistory historyDay = new StockHistory
-                    {
-                        Date = databas.Date,
-                        Open = databas.Open,
-                        High = databas.High,
-                        Low = databas.Low,
-                        Close = databas.Close,
-                        Volume = databas.Volume
 
-                    };
-                    listForDatabas.Add(historyDay);
-                }
-                // returnerar den hittade informationen
-                return new StockHistoryResult
-                {
-                    History = listForDatabas,
-                    ErrorType = StockApiError.None,
-                    
-                };
-            }
+        ticker = ticker.Trim().ToUpperInvariant();
+        var fetchedAtUtc = DateTime.UtcNow;
+        var metadata = await _dbContext.CacheMetadata
+            .FirstOrDefaultAsync(entry => entry.Ticker == ticker, cancellationToken);
+
+        if (metadata?.LastFetchedAtUtc.Date == fetchedAtUtc.Date)
+        {
+            return await ReadCachedHistoryAsync(ticker, cancellationToken);
         }
 
-        
-        // _configuration läser apikey som står i AlphaVantage
-        string? apiKey = _configuration["AlphaVantage:ApiKey"];
-        Console.WriteLine("Calling Alpha Vantage API");
-        // Skickar ApiKey och ticker till extärna api för aktie data
-        string url = $"https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol={ticker}&apikey={apiKey}";
-        // Väntar på response från extärna api
+        var (daily, error) = await FetchDailyHistoryAsync(ticker, cancellationToken);
+        if (error != null)
+        {
+            return error;
+        }
+
+        return await SaveHistoryAsync(ticker, daily!, metadata, fetchedAtUtc, cancellationToken);
+    }
+
+    private async Task<StockHistoryResult> ReadCachedHistoryAsync(
+        string ticker, CancellationToken cancellationToken)
+    {
+        var rows = await _dbContext.StockHistories
+            .Where(row => row.Ticker == ticker)
+            .OrderByDescending(row => row.Date)
+            .ToListAsync(cancellationToken);
+
+        return new StockHistoryResult
+        {
+            History = rows.Select(MapHistoryDay).ToList(),
+            ErrorType = StockApiError.None
+        };
+    }
+
+    private async Task<(Dictionary<string, StockHistoryRaw>? Daily, StockHistoryResult? Error)>
+        FetchDailyHistoryAsync(string ticker, CancellationToken cancellationToken)
+    {
+        var apiKey = _configuration["AlphaVantage:ApiKey"];
+        var url = $"https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol={ticker}&apikey={apiKey}";
         var response = await _httpClient.GetAsync(url, cancellationToken);
-        // Om extärna api inte ger en success status kod
+
         if (!response.IsSuccessStatusCode)
         {
-            // returnerar StockHistoryResult med Enum och en meddelande
-            return new StockHistoryResult
+            return (null, new StockHistoryResult
             {
                 ErrorType = StockApiError.ExternalApiError,
                 Message = "External api error"
-            };
+            });
         }
-        // väntar på response så den innehåll skas läsas som sträng
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        // av serialiserar json så den matchar AlphaVantageJson annars går det inte
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
         var answer = JsonSerializer.Deserialize<AlphaVantageJson>(json);
+
         if (answer == null)
         {
-            return new StockHistoryResult
+            return (null, new StockHistoryResult
             {
                 ErrorType = StockApiError.NoData,
                 Message = "No data found"
-            };
+            });
         }
+
         if (!string.IsNullOrWhiteSpace(answer.Information))
         {
-            return new StockHistoryResult
+            return (null, new StockHistoryResult
             {
                 ErrorType = StockApiError.RateLimit,
                 Message = answer.Information
-            };
+            });
         }
-        
 
-        // Skapar lista som är baserat på StockHistory
-        List<StockHistory> stockHistory = new List<StockHistory>();
-        // Sakapar listan som ska sparas in i databasem
-        List<StockHistoryEntity> entityList = new List<StockHistoryEntity>();
-        
-        if (answer.Daily.Count == 0 )
+        if (answer.Daily.Count == 0)
         {
-            return new StockHistoryResult
+            return (null, new StockHistoryResult
             {
                 ErrorType = StockApiError.NoData,
                 Message = "No data found"
-            };
+            });
         }
-    
-        var existingRows = await _dbContext.StockHistories
-            .Where(x => x.Ticker == ticker)
+
+        return (answer.Daily, null);
+    }
+
+    private async Task<StockHistoryResult> SaveHistoryAsync(
+        string ticker,
+        Dictionary<string, StockHistoryRaw> daily,
+        StockCacheMetadata? metadata,
+        DateTime fetchedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        // Behåll den befintliga spårade läsningen före sparandet.
+        _ = await _dbContext.StockHistories
+            .Where(row => row.Ticker == ticker)
             .ToListAsync(cancellationToken);
 
-        // for-loop som tar daglig data från answer
-        foreach (var data in answer.Daily)
+        var rows = new List<StockHistoryEntity>();
+        foreach (var (date, day) in daily)
         {
-            var parsedDate = ParsedDate(data.Key);
-            // Skapar en ny StockHistory och lägger till data som den behöver
-            StockHistory historyDay = new StockHistory
+            rows.Add(new StockHistoryEntity
             {
-                Date = parsedDate,
-                Open = ParseDecimal(data.Value.Open),
-                High = ParseDecimal(data.Value.High),
-                Low = ParseDecimal(data.Value.Low),
-                Close = ParseDecimal(data.Value.Close),
-                Volume = ParseLong(data.Value.Volume),
-
-            };
-            var existingDate = existingRows
-                .FirstOrDefault(x => x.Date == parsedDate);
-            
-            if(existingDate != null)
-            {
-                
-            }
-            else
-            {
-                // Information för att läggas till i databasen
-                StockHistoryEntity entity = new StockHistoryEntity
-                {
-                    Ticker = ticker,
-                    Date = parsedDate,
-                    Open = ParseDecimal(data.Value.Open),
-                    High = ParseDecimal(data.Value.High),
-                    Low = ParseDecimal(data.Value.Low),
-                    Close = ParseDecimal(data.Value.Close),
-                    Volume = ParseLong(data.Value.Volume),
-                    FetchedAtUtc = fetchedAtUtc,
-
-                    
-                };
-                entityList.Add(entity);
-            }
-            
-            // Sparar den till listan
-            stockHistory.Add(historyDay);
+                Ticker = ticker,
+                Date = ParsedDate(date),
+                Open = ParseDecimal(day.Open),
+                High = ParseDecimal(day.High),
+                Low = ParseDecimal(day.Low),
+                Close = ParseDecimal(day.Close),
+                Volume = ParseLong(day.Volume),
+                FetchedAtUtc = fetchedAtUtc
+            });
         }
 
-        if(metaData == null)
+        if (metadata == null)
         {
-            StockCacheMetadata newMetaData = new StockCacheMetadata()
+            _dbContext.CacheMetadata.Add(new StockCacheMetadata
             {
                 Ticker = ticker,
                 LastFetchedAtUtc = fetchedAtUtc
-            };
-            _dbContext.CacheMetadata.Add(newMetaData);
+            });
         }
         else
         {
-            metaData.LastFetchedAtUtc = fetchedAtUtc;
+            metadata.LastFetchedAtUtc = fetchedAtUtc;
         }
-        _dbContext.StockHistories.AddRange(entityList);
-        var stockHistories = stockHistory.OrderByDescending(t => t.Date).ToList();
-        // Om allt går bra så returnerar listan och assignar den som History
-        // Och History är baserat på StockHistory modellen.
+
+        _dbContext.StockHistories.AddRange(rows);
+        var history = rows.OrderByDescending(row => row.Date)
+            .Select(MapHistoryDay)
+            .ToList();
+
         await _dbContext.SaveChangesAsync(cancellationToken);
+
         return new StockHistoryResult
         {
-            History = stockHistories,
-            ErrorType = StockApiError.None,
-            
+            History = history,
+            ErrorType = StockApiError.None
         };
-        
-
     }
+
+    private static StockHistory MapHistoryDay(StockHistoryEntity row)
+    {
+        return new StockHistory
+        {
+            Date = row.Date,
+            Open = row.Open,
+            High = row.High,
+            Low = row.Low,
+            Close = row.Close,
+            Volume = row.Volume
+        };
+    }
+
     // Använder informationen som finns i history listan
     public StockResult StockResult(List<StockHistory> history, string ticker)
     {
