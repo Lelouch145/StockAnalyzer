@@ -46,11 +46,12 @@ public class WatchListService
 
     public WatchList? GetTicker(string ticker)
     {
-        ticker = ticker.Trim().ToUpperInvariant();
         if (string.IsNullOrEmpty(ticker))
         {
             return null;
         }
+
+        ticker = ticker.Trim().ToUpperInvariant();
 
         var foundTicker = _dbContext.Watchlist
             .FirstOrDefault(x => x.Ticker == ticker);
@@ -61,12 +62,12 @@ public class WatchListService
 
     public bool RemoveTicker(string ticker)
     {
-        ticker = ticker.TrimEnd().ToUpperInvariant();
-
         if (string.IsNullOrWhiteSpace(ticker))
         {
             return false;
         }
+        ticker = ticker.TrimEnd().ToUpperInvariant();
+
 
         var foundTicker = _dbContext.Watchlist
             .FirstOrDefault(x => x.Ticker == ticker);
@@ -94,7 +95,9 @@ public class WatchListService
         foreach (var ticker in tickers)
         {
             var historyResult = await service.GetStockHistoryAsync(ticker, cancellationToken);
-            if (historyResult.ErrorType != StockApiError.None || historyResult.History.Count < 2)
+            if (historyResult.ErrorType != StockApiError.None ||
+                historyResult.History.Count < 2 ||
+                historyResult.History[1].Close == 0m)
             {
                 continue;
             }

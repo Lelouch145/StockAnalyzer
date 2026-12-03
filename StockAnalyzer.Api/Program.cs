@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using StockAnalyzer.Api.Data;
 using StockAnalyzer.Api.Data.Entities;
+using StockAnalyzer.Api.Http;
 using StockAnalyzer.Api.Models.Response;
 using StockAnalyzer.Api.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -70,22 +71,10 @@ app.MapGet("/stock/{ticker}", async (string ticker, StockService service, Cancel
     // Skickar in ticker och väntar på svar
     var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
-    // Om result ger nån av följande fel så får de deras felmeddelande
-    if(result.ErrorType == StockApiError.InvalidTicker)
+    // Om metoden get ett felsvar, fånga det i errorResult och returnera det
+    if (GetPriceOrAnalysisError(result) is { } errorResult)
     {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.ExternalApiError)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.NoData)
-    {
-        return Results.NotFound(result.Message);
-    }
-    if(result.ErrorType == StockApiError.RateLimit)
-    {
-        return Results.BadRequest(result.Message);
+        return errorResult;
     }
     if (result.History.Count < 2)
     {
@@ -103,21 +92,9 @@ app.MapGet("/stock/{ticker}/analysis", async (Analyze analys, string ticker, Sto
 
     var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
-    if(result.ErrorType == StockApiError.InvalidTicker)
+    if (GetPriceOrAnalysisError(result) is { } errorResult)
     {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.ExternalApiError)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.NoData)
-    {
-        return Results.NotFound(result.Message);
-    }
-    if(result.ErrorType == StockApiError.RateLimit)
-    {
-        return Results.BadRequest(result.Message);
+        return errorResult;
     }
     if(result.History.Count < 30)
     {
@@ -145,21 +122,17 @@ app.MapGet("/stock/{ticker}/history", async (string ticker, StockService service
 {
     var found = await service.GetStockHistoryAsync(ticker, cancellationToken);
     ticker = ticker.Trim().ToUpperInvariant();
-    if (found.ErrorType == StockApiError.NoData)
+    return found.ErrorType switch
     {
-        return Results.BadRequest();
-    }
-    return Results.Ok(found);
+        StockApiError.NoData => Results.BadRequest(found.Message),
+        _ => Results.Ok(found)
+    };
 })
 .RequireRateLimiting("stockApiPolicy");
 app.MapPost("/watchlist/{ticker}", (string ticker, WatchListService service) =>
 {
     var result = service.AddTicker(ticker);
 
-    if(ticker == null)
-    {
-        return Results.BadRequest();
-    }
     if(result == null)
     {
         return Results.BadRequest();
@@ -168,11 +141,7 @@ app.MapPost("/watchlist/{ticker}", (string ticker, WatchListService service) =>
 });
 app.MapGet("/watchlist/{ticker}", (string ticker, WatchListService service) =>
 {
-   var found = service.GetTicker(ticker);
-   if(ticker == null)
-    {
-        return Results.BadRequest();
-    }
+    var found = service.GetTicker(ticker);
     if(found == null)
     {
         return Results.BadRequest();
@@ -225,33 +194,13 @@ app.MapGet("/stock/{ticker}/news", async (string ticker, DateOnly? fromDate, Dat
 {
     var result =  await service.GetNewsAsync(ticker, fromDate, toDate, cancellationToken);
 
-    if(result.ErrorType == StockApiError.InvalidTicker)
+    if (result.ErrorType != StockApiError.None &&
+        StockApiErrorResults.From(result.ErrorType, result.Message) is { } errorResult)
     {
-        return Results.BadRequest(result.Message);
-    }
-    else if(result.ErrorType == StockApiError.ValidationError)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    else if(result.ErrorType == StockApiError.ConfigurationError)
-    {
-        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status500InternalServerError);
-    }
-    else if(result.ErrorType == StockApiError.ExternalApiError)
-    {
-        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status502BadGateway);
-    }
-    else if(result.ErrorType == StockApiError.RateLimit)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    else if(result.ErrorType == StockApiError.NoData)
-    {
-        return Results.NotFound(result.Message);
+        return errorResult;
     }
 
     return Results.Ok(result);
-
 })
 .RequireRateLimiting("stockApiPolicy");
 
@@ -259,29 +208,11 @@ app.MapGet("/stock/{ticker}/analystConsensus", async (string ticker, Cancellatio
 {
    var result = await service.GetAnalystConsensusAsync(ticker, cancellationToken); 
 
-    if(result.ErrorType == StockApiError.ConfigurationError)
+    return result.ErrorType switch
     {
-        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status500InternalServerError);
-    }
-    else if(result.ErrorType == StockApiError.ExternalApiError)
-    {
-        return Results.Problem(detail: result.Message, statusCode: StatusCodes.Status502BadGateway);
-    }
-    else if(result.ErrorType == StockApiError.InvalidTicker)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    else if(result.ErrorType == StockApiError.NoData)
-    {
-        return Results.NotFound(result.Message);
-    }
-    else if(result.ErrorType == StockApiError.RateLimit)
-    {
-        return Results.BadRequest(result.Message);
-    }
-
-
-   return Results.Ok(result);
+        StockApiError.ValidationError => Results.Ok(result),
+        _ => StockApiErrorResults.From(result.ErrorType, result.Message) ?? Results.Ok(result)
+    };
 })
 .RequireRateLimiting("stockApiPolicy");
 
@@ -289,21 +220,9 @@ app.MapGet("/stock/{ticker}/analysV2", async (StockService service, string ticke
 {
     ticker = ticker.Trim().ToUpperInvariant();
     var result = await service.GetStockHistoryAsync(ticker, cancellationToken);
-        if(result.ErrorType == StockApiError.InvalidTicker)
+    if (GetPriceOrAnalysisError(result) is { } errorResult)
     {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.ExternalApiError)
-    {
-        return Results.BadRequest(result.Message);
-    }
-    if(result.ErrorType == StockApiError.NoData)
-    {
-        return Results.NotFound(result.Message);
-    }
-    if(result.ErrorType == StockApiError.RateLimit)
-    {
-        return Results.BadRequest(result.Message);
+        return errorResult;
     }
     if(result.History.Count < 30)
     {
@@ -322,6 +241,23 @@ app.MapGet("/stock/{ticker}/analysV2", async (StockService service, string ticke
     return Results.Ok(analysisResult);
 })
 .RequireRateLimiting("stockApiPolicy");
+
+static IResult? GetPriceOrAnalysisError(StockHistoryResult result)
+{
+    switch (result.ErrorType)
+    {
+        case StockApiError.ExternalApiError:
+            return Results.BadRequest(result.Message);
+
+        case StockApiError.InvalidTicker:
+        case StockApiError.NoData:
+        case StockApiError.RateLimit:
+            return StockApiErrorResults.From(result.ErrorType, result.Message);
+
+        default:
+            return null;
+    }
+}
 
 app.Run();
 public partial class Program { }
