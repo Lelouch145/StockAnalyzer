@@ -5,7 +5,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.VisualBasic;
-using NuGet.Frameworks;
 using StockAnalyzer.Api.Models.Response;
 using StockAnalyzer.Api.Services;
 using Microsoft.Extensions.Configuration;

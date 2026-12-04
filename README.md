@@ -1,14 +1,16 @@
 ## Azure Deployment
 
-The project has been deployed and tested on Azure App Service.
+The project targets .NET 11 and can be deployed to Azure App Service with the following configuration:
 
 The API runs with:
 
 - Azure App Service
 - Linux
-- .NET 8
+- .NET 11
 - F1 Free plan
 - SQLite
+
+Set the Azure App Service Linux runtime stack to .NET 11 as well; the project target alone does not change the hosted runtime.
 
 The SQLite database is stored here in Azure:
 

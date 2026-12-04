@@ -6,6 +6,11 @@
 # dotenv files
 .env
 
+# Local project documentation
+/AGENTS.md
+/AGENTS.md.txt
+/ARCHITECTURE.md
+
 # User-specific files
 *.rsuser
 *.suo
